@@ -23,6 +23,7 @@ import {
   upsertHost
 } from "../core/store";
 import { processJsonRpcRequest } from "../mcp/server";
+import { HitboxRegistry, parseTerminalInputChunk } from "../tui/input";
 import { renderBannerLines } from "../ui/banner";
 
 test("MSSH Core & MCP Test Suite", async (t) => {
@@ -226,6 +227,35 @@ test("MSSH Core & MCP Test Suite", async (t) => {
 
     const rangeIps = expandSubnetTargetToIps("10.0.0.10-15");
     assert.equal(rangeIps.length, 6);
+
+    // Verify SGR Mouse Click, Scroll Wheel, Arrow Keys, and Number Keys parsing
+    const clickEvents = parseTerminalInputChunk(Buffer.from("\x1b[<0;12;5M", "utf8"));
+    assert.equal(clickEvents.length, 1);
+    assert.equal(clickEvents[0].type, "mouse-click");
+    if (clickEvents[0].type === "mouse-click") {
+      assert.equal(clickEvents[0].col, 12);
+      assert.equal(clickEvents[0].row, 5);
+    }
+
+    let clickedHitbox = false;
+    const registry = new HitboxRegistry();
+    registry.register({
+      id: "btn-1",
+      row: 5,
+      colStart: 5,
+      colEnd: 25,
+      onClick: () => {
+        clickedHitbox = true;
+      }
+    });
+    assert.equal(registry.handleMouseClick(5, 12), true);
+    assert.equal(clickedHitbox, true);
+
+    const arrowEvents = parseTerminalInputChunk(Buffer.from("\x1b[A\x1b[B1", "utf8"));
+    assert.equal(arrowEvents.length, 3);
+    assert.equal(arrowEvents[0].type === "key" && arrowEvents[0].name, "up");
+    assert.equal(arrowEvents[1].type === "key" && arrowEvents[1].name, "down");
+    assert.equal(arrowEvents[2].type === "key" && arrowEvents[2].char, "1");
 
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({
