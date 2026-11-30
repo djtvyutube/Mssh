@@ -25,6 +25,7 @@ import {
   upsertHost
 } from "../core/store";
 import { processJsonRpcRequest } from "../mcp/server";
+import { createDefaultFormDraft, getFormTextFieldProp } from "../tui/dashboard";
 import { HitboxRegistry, parseTerminalInputChunk } from "../tui/input";
 import { renderBannerLines } from "../ui/banner";
 import { clampAnsi, stripAnsi } from "../ui/theme";
@@ -272,6 +273,32 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.equal(sftpArgs[sftpArgs.length - 1], "postgres@192.168.1.50");
     assert.equal(togglePinHost("staging-db"), true);
     assert.equal(listHosts()[0].alias, "staging-db");
+
+    // Verify Form text field mapping and bracketed paste input parsing
+    assert.equal(getFormTextFieldProp(0), "alias");
+    assert.equal(getFormTextFieldProp(1), "hostname");
+    assert.equal(getFormTextFieldProp(2), "user");
+    assert.equal(getFormTextFieldProp(3), "port");
+    assert.equal(getFormTextFieldProp(4), null);
+    assert.equal(getFormTextFieldProp(6), "proxyOrForwards");
+
+    const draft = createDefaultFormDraft();
+    assert.equal(draft.alias, "");
+    assert.equal(draft.port, "22");
+
+    const pastedEvents = parseTerminalInputChunk(
+      Buffer.from("\x1b[200~my-server-01\x1b[201~\r", "utf8")
+    );
+    const typedText = pastedEvents
+      .filter((e) => e.type === "key" && e.name === "char")
+      .map((e) => (e.type === "key" ? e.char : ""))
+      .join("");
+    assert.equal(typedText, "my-server-01");
+    assert.equal(
+      pastedEvents[pastedEvents.length - 1].type === "key" &&
+        pastedEvents[pastedEvents.length - 1].name,
+      "enter"
+    );
 
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({

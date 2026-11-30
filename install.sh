@@ -31,19 +31,33 @@ fi
 echo "[INFO] Compiling MSSH TypeScript source..."
 npm run build
 
-chmod +x "$SCRIPT_DIR/bin/mssh"
-chmod +x "$SCRIPT_DIR/bin/mssh.js"
-
-# Choose target bin directory
-if [ "$(id -u)" -eq 0 ] || [ -w "/usr/local/bin" ]; then
+# Install self-contained runtime into permanent directory (/usr/local/lib/mssh or ~/.local/share/mssh)
+# so self-updates from temporary directories never leave broken symlinks.
+if [ "$(id -u)" -eq 0 ] || ( [ -w "/usr/local/bin" ] && [ -w "/usr/local/lib" ] ); then
+  INSTALL_ROOT="/usr/local/lib/mssh"
   TARGET_BIN="/usr/local/bin"
 else
+  INSTALL_ROOT="$HOME/.local/share/mssh"
   TARGET_BIN="$HOME/.local/bin"
-  mkdir -p "$TARGET_BIN"
 fi
 
-ln -sf "$SCRIPT_DIR/bin/mssh" "$TARGET_BIN/mssh"
-echo "[OK] Installed symlink: $TARGET_BIN/mssh -> $SCRIPT_DIR/bin/mssh"
+mkdir -p "$INSTALL_ROOT/bin"
+rm -rf "$INSTALL_ROOT/dist"
+mkdir -p "$INSTALL_ROOT/dist"
+mkdir -p "$TARGET_BIN"
+
+cp -f "$SCRIPT_DIR/bin/mssh" "$INSTALL_ROOT/bin/mssh"
+cp -f "$SCRIPT_DIR/bin/mssh.js" "$INSTALL_ROOT/bin/mssh.js"
+cp -f "$SCRIPT_DIR/bin/mssh.cmd" "$INSTALL_ROOT/bin/mssh.cmd" 2>/dev/null || true
+cp -rf "$SCRIPT_DIR/dist/"* "$INSTALL_ROOT/dist/"
+cp -f "$SCRIPT_DIR/package.json" "$INSTALL_ROOT/package.json"
+
+chmod +x "$INSTALL_ROOT/bin/mssh"
+chmod +x "$INSTALL_ROOT/bin/mssh.js"
+
+ln -sf "$INSTALL_ROOT/bin/mssh" "$TARGET_BIN/mssh"
+echo "[OK] Installed self-contained MSSH runtime in: $INSTALL_ROOT"
+echo "[OK] Installed symlink: $TARGET_BIN/mssh -> $INSTALL_ROOT/bin/mssh"
 
 case ":$PATH:" in
   *":$TARGET_BIN:"*)

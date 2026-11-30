@@ -55,9 +55,9 @@ import {
   parseTerminalInputChunk
 } from "./input";
 
-type ScreenTab = "hosts" | "form" | "scan" | "keys" | "settings";
+export type ScreenTab = "hosts" | "form" | "scan" | "keys" | "settings";
 
-interface HostFormDraft {
+export interface HostFormDraft {
   editingOriginalAlias?: string;
   alias: string;
   hostname: string;
@@ -66,14 +66,15 @@ interface HostFormDraft {
   identityFile: string;
   group: string;
   proxyOrForwards: string;
-  activeEditField: number | null;
+  hasTypedInCurrentRow: boolean;
 }
 
-interface UiItem {
+export interface UiItem {
   num: number;
   label: string;
   rightText?: string;
   isAction?: boolean;
+  isTextField?: boolean;
   onActivate: () => void | Promise<void>;
 }
 
@@ -94,7 +95,22 @@ interface TuiState {
 
 const GROUPS_CYCLE = ["DEFAULT", "PROD", "STAGING", "DEV", "LAN"];
 
-function createDefaultFormDraft(existing?: HostProfile, isClone = false): HostFormDraft {
+/**
+ * Maps form cursor row index (0..6) to the corresponding editable text property on HostFormDraft.
+ * Rows 0 (Alias), 1 (Hostname/IP), 2 (User), 3 (Port), and 6 (ProxyJump/Forwards) are direct text fields.
+ */
+export function getFormTextFieldProp(
+  rowIndex: number
+): "alias" | "hostname" | "user" | "port" | "proxyOrForwards" | null {
+  if (rowIndex === 0) return "alias";
+  if (rowIndex === 1) return "hostname";
+  if (rowIndex === 2) return "user";
+  if (rowIndex === 3) return "port";
+  if (rowIndex === 6) return "proxyOrForwards";
+  return null;
+}
+
+export function createDefaultFormDraft(existing?: HostProfile, isClone = false): HostFormDraft {
   const cfg = getConfig();
   return {
     editingOriginalAlias: isClone ? undefined : existing?.alias,
@@ -112,7 +128,7 @@ function createDefaultFormDraft(existing?: HostProfile, isClone = false): HostFo
           .filter(Boolean)
           .join(", ")
       : "",
-    activeEditField: null
+    hasTypedInCurrentRow: false
   };
 }
 
@@ -377,30 +393,60 @@ export async function startInteractiveDashboard(): Promise<void> {
   };
 
   const openAddForm = (existing?: HostProfile, isClone = false): void => {
+    const isTr = getConfig().lang === "tr";
     state.form = createDefaultFormDraft(existing, isClone);
     state.tab = "form";
-    state.cursorByTab.form = existing && !isClone ? 7 : 0;
+    state.cursorByTab.form = 0;
+    setStatus(
+      isTr
+        ? "Dogrudan klavyeden yazmaya baslayabilirsiniz. Sonraki alana gecmek icin Enter veya Asagi Ok tusuna basin."
+        : "Start typing directly on your keyboard. Press Enter or Down Arrow to move to the next field.",
+      "info"
+    );
     render();
   };
 
   const saveFormAndOptionallyConnect = async (connectNow: boolean): Promise<void> => {
     const isTr = getConfig().lang === "tr";
     const draft = state.form;
-    const alias = draft.alias.trim() || draft.hostname.trim().replace(/[^A-Za-z0-9._-]/g, "-");
-    const hostname = draft.hostname.trim();
 
-    if (!hostname) {
+    let rawHost = draft.hostname.trim();
+    let user = draft.user.trim() || "root";
+    let port = Number(draft.port) || 22;
+
+    // Support user@host:port pasted directly into the IP/Hostname field
+    if (rawHost.includes("@")) {
+      const [uPart, hPart] = rawHost.split("@");
+      if (uPart && hPart) {
+        user = uPart.trim();
+        rawHost = hPart.trim();
+      }
+    }
+    if (rawHost.includes(":") && !rawHost.startsWith("[")) {
+      const [hPart, pPart] = rawHost.split(":");
+      const parsedPort = Number(pPart);
+      if (hPart && Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535) {
+        rawHost = hPart.trim();
+        port = parsedPort;
+      }
+    }
+
+    if (!rawHost) {
       setStatus(
         isTr
-          ? "Lutfen [2] IP Adresi veya Hostname alanini doldurun (Enter basip yazin)."
-          : "Please fill in [2] IP Address or Hostname (Press Enter to type).",
+          ? "Lutfen [2] IP Adresi veya Hostname alanini klavyeden yazin (ornek: 192.168.1.50)."
+          : "Please type the [2] IP Address or Hostname (e.g. 192.168.1.50).",
         "warn"
       );
       state.cursorByTab.form = 1;
-      state.form.activeEditField = 1;
+      state.form.hasTypedInCurrentRow = false;
       render();
       return;
     }
+
+    const alias =
+      draft.alias.trim().replace(/\s+/g, "-") ||
+      rawHost.replace(/[^A-Za-z0-9._-]/g, "-");
 
     let proxyJump: string | undefined;
     const rawExtra = draft.proxyOrForwards.trim();
@@ -425,9 +471,9 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       const { profile } = upsertHost({
         alias,
-        hostname,
-        user: draft.user.trim() || "root",
-        port: Number(draft.port) || 22,
+        hostname: rawHost,
+        user,
+        port,
         identityFile: draft.identityFile.trim() || undefined,
         group: draft.group.trim() || "DEFAULT",
         proxyJump,
@@ -513,64 +559,114 @@ export async function startInteractiveDashboard(): Promise<void> {
     if (state.tab === "form") {
       const keys = discoverSshKeys();
       const d = state.form;
-      const isEditingField = (fIdx: number) => d.activeEditField === fIdx;
-      const fmtVal = (val: string, placeholder: string, fIdx: number) => {
-        if (isEditingField(fIdx)) {
-          return theme.highlight(`[ ${val}_ ]`);
+      const curRow = state.cursorByTab.form || 0;
+
+      // Whenever a text field row is selected, show the live input box [ value_ ] ready for immediate typing!
+      const fmtTextVal = (val: string, placeholder: string, rowIdx: number) => {
+        const isCurrent = curRow === rowIdx;
+        if (isCurrent) {
+          return val
+            ? `[ ${val}_ ]`
+            : `[ _ ] (${placeholder})`;
         }
-        return val ? theme.white(val) : theme.muted(`(${placeholder})`);
+        return val ? val : `(${placeholder})`;
+      };
+
+      const advanceOrPromptTextRow = (rowIdx: number, val: string, fieldTitle: string) => {
+        // If user clicked or pressed Enter on an empty field before typing anything, stay right here and tell them to type!
+        if (!val.trim() && !d.hasTypedInCurrentRow && (rowIdx === 0 || rowIdx === 1)) {
+          setStatus(
+            isTr
+              ? `${fieldTitle} yazin (klavyeden harf/rakam tuslayin, bitince Enter'a basin).`
+              : `Type ${fieldTitle} directly on your keyboard, then press Enter.`,
+            "info"
+          );
+          render();
+          return;
+        }
+        // Otherwise advance to the next field
+        d.hasTypedInCurrentRow = false;
+        state.cursorByTab.form = Math.min(8, rowIdx + 1);
+        render();
       };
 
       items.push({
         num: 1,
-        label: `${(isTr ? "Sunucu Adi (Alias)" : "Server Name (Alias)").padEnd(26, " ")}: ${fmtVal(
+        isTextField: true,
+        label: `${(isTr ? "Sunucu Adi (Alias)" : "Server Name (Alias)").padEnd(25, " ")}: ${fmtTextVal(
           d.alias,
           isTr ? "ornek: prod-sunucu" : "e.g. prod-server",
           0
         )}`,
-        rightText: isTr ? "Enter: Yaz" : "Enter: Type",
-        onActivate: () => {
-          d.activeEditField = d.activeEditField === 0 ? null : 0;
-          render();
-        }
+        rightText:
+          curRow === 0
+            ? isTr
+              ? "[KLAVYEDEN YAZIN]"
+              : "[TYPE NOW]"
+            : isTr
+            ? "Sec ve Yaz"
+            : "Select & Type",
+        onActivate: () =>
+          advanceOrPromptTextRow(0, d.alias, isTr ? "Sunucu adini" : "Server name")
       });
 
       items.push({
         num: 2,
-        label: `${(isTr ? "IP Adresi veya Hostname" : "IP Address or Hostname").padEnd(26, " ")}: ${fmtVal(
+        isTextField: true,
+        label: `${(isTr ? "IP Adresi veya Hostname" : "IP Address or Hostname").padEnd(25, " ")}: ${fmtTextVal(
           d.hostname,
           isTr ? "ornek: 192.168.1.50" : "e.g. 192.168.1.50",
           1
         )}`,
-        rightText: isTr ? "Enter: Yaz" : "Enter: Type",
-        onActivate: () => {
-          d.activeEditField = d.activeEditField === 1 ? null : 1;
-          render();
-        }
+        rightText:
+          curRow === 1
+            ? isTr
+              ? "[KLAVYEDEN YAZIN]"
+              : "[TYPE NOW]"
+            : isTr
+            ? "Sec ve Yaz"
+            : "Select & Type",
+        onActivate: () =>
+          advanceOrPromptTextRow(1, d.hostname, isTr ? "IP adresini" : "IP address")
       });
 
       items.push({
         num: 3,
-        label: `${(isTr ? "Kullanici Adi (User)" : "SSH Username").padEnd(26, " ")}: ${fmtVal(
+        isTextField: true,
+        label: `${(isTr ? "Kullanici Adi (User)" : "SSH Username").padEnd(25, " ")}: ${fmtTextVal(
           d.user,
           "root",
           2
         )}`,
-        rightText: isTr ? "Enter: Yaz" : "Enter: Type",
-        onActivate: () => {
-          d.activeEditField = d.activeEditField === 2 ? null : 2;
-          render();
-        }
+        rightText:
+          curRow === 2
+            ? isTr
+              ? "[YAZIN / BACKSPACE]"
+              : "[TYPE / BACKSPACE]"
+            : isTr
+            ? "Sec ve Yaz"
+            : "Select & Type",
+        onActivate: () =>
+          advanceOrPromptTextRow(2, d.user, isTr ? "Kullanici adini" : "SSH username")
       });
 
       items.push({
         num: 4,
-        label: `${(isTr ? "SSH Port" : "SSH Port").padEnd(26, " ")}: ${fmtVal(d.port, "22", 3)}`,
-        rightText: isTr ? "Enter: Yaz" : "Enter: Type",
-        onActivate: () => {
-          d.activeEditField = d.activeEditField === 3 ? null : 3;
-          render();
-        }
+        isTextField: true,
+        label: `${(isTr ? "SSH Port" : "SSH Port").padEnd(25, " ")}: ${fmtTextVal(
+          d.port,
+          "22",
+          3
+        )}`,
+        rightText:
+          curRow === 3
+            ? isTr
+              ? "[YAZIN / BACKSPACE]"
+              : "[TYPE / BACKSPACE]"
+            : isTr
+            ? "Sec ve Yaz"
+            : "Select & Type",
+        onActivate: () => advanceOrPromptTextRow(3, d.port, "SSH Port")
       });
 
       const keyDisplay = d.identityFile
@@ -581,12 +677,9 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 5,
-        label: `${(isTr ? "SSH Anahtari (Key)" : "SSH Key").padEnd(26, " ")}: < ${theme.accentBold(
-          keyDisplay
-        )} >`,
-        rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Cycle",
+        label: `${(isTr ? "SSH Anahtari (Key)" : "SSH Key").padEnd(25, " ")}: < ${keyDisplay} >`,
+        rightText: isTr ? "Enter/Sol/Sag: Sec" : "Enter/Left/Right: Cycle",
         onActivate: () => {
-          d.activeEditField = null;
           const options = ["", ...keys.map((k) => k.privateKeyPath)];
           const curIdx = options.indexOf(d.identityFile);
           d.identityFile = options[(curIdx + 1) % options.length];
@@ -596,12 +689,9 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 6,
-        label: `${(isTr ? "Grup / Ortam" : "Group / Environment").padEnd(26, " ")}: < ${theme.accentBold(
-          d.group
-        )} >`,
-        rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Cycle",
+        label: `${(isTr ? "Grup / Ortam" : "Group / Environment").padEnd(25, " ")}: < ${d.group} >`,
+        rightText: isTr ? "Enter/Sol/Sag: Sec" : "Enter/Left/Right: Cycle",
         onActivate: () => {
-          d.activeEditField = null;
           const curIdx = GROUPS_CYCLE.indexOf(d.group.toUpperCase());
           d.group = GROUPS_CYCLE[(curIdx + 1) % GROUPS_CYCLE.length];
           render();
@@ -610,14 +700,23 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 7,
-        label: `${(isTr ? "ProxyJump / Port Yonl." : "ProxyJump / Forwards").padEnd(26, " ")}: ${fmtVal(
+        isTextField: true,
+        label: `${(isTr ? "ProxyJump / Port Yonl." : "ProxyJump / Forwards").padEnd(25, " ")}: ${fmtTextVal(
           d.proxyOrForwards,
-          "L:8080:localhost:80",
+          "opsiyonel: L:8080:localhost:80",
           6
         )}`,
-        rightText: isTr ? "Enter: Yaz" : "Enter: Type",
+        rightText:
+          curRow === 6
+            ? isTr
+              ? "[KLAVYEDEN YAZIN]"
+              : "[TYPE NOW]"
+            : isTr
+            ? "Opsiyonel"
+            : "Optional",
         onActivate: () => {
-          d.activeEditField = d.activeEditField === 6 ? null : 6;
+          d.hasTypedInCurrentRow = false;
+          state.cursorByTab.form = 7;
           render();
         }
       });
@@ -625,10 +724,9 @@ export async function startInteractiveDashboard(): Promise<void> {
       items.push({
         num: 8,
         label: isTr ? "[ KAYDET VE LISTEYE EKLE ]" : "[ SAVE HOST TO LIST ]",
-        rightText: isTr ? "Kaydet" : "Save",
+        rightText: isTr ? "Enter / Tikla" : "Enter / Click",
         isAction: true,
         onActivate: async () => {
-          d.activeEditField = null;
           await saveFormAndOptionallyConnect(false);
         }
       });
@@ -639,7 +737,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         rightText: isTr ? "Kaydet + Baglan" : "Save + Connect",
         isAction: true,
         onActivate: async () => {
-          d.activeEditField = null;
           await saveFormAndOptionallyConnect(true);
         }
       });
@@ -1031,9 +1128,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     return items;
   };
 
-  /**
-   * Renders the First-Time Setup screen using the full 6-line MSSH emblem and atomic zero-flicker output.
-   */
   const renderOnboardingScreen = (termCols: number, termRows: number): void => {
     const cfg = getConfig();
     const isTr = cfg.lang === "tr";
@@ -1150,10 +1244,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     renderFrameAtomic(lines, termCols, termRows);
   };
 
-  /**
-   * Main Zero-Flicker, Zero-Scroll Frame Renderer.
-   * Always pins the full 6-line MSSH ASCII logo at Rows 1..6 and dynamically sizes the list area.
-   */
   const render = (): void => {
     if (inExternalProcess) return;
     const termCols = Math.max(60, process.stdout.columns || 90);
@@ -1197,7 +1287,7 @@ export async function startInteractiveDashboard(): Promise<void> {
       pushLine(bLine);
     }
 
-    // 2. Clickable & Arrow-Navigable Top Tabs Bar (Row 7 & 8)
+    // 2. Clickable & Tab-Navigable Top Tabs Bar (Row 7 & 8)
     const tabDefs: Array<{ id: ScreenTab; label: string }> = [
       { id: "hosts", label: isTr ? "Sunucular" : "Servers" },
       { id: "form", label: isTr ? "+ Sunucu Ekle" : "+ Add Server" },
@@ -1240,7 +1330,8 @@ export async function startInteractiveDashboard(): Promise<void> {
         colEnd: sp.colEnd,
         onClick: () => {
           if (sp.id === "form" && state.tab !== "form") {
-            state.form = createDefaultFormDraft();
+            openAddForm();
+            return;
           }
           state.tab = sp.id;
           render();
@@ -1296,18 +1387,18 @@ export async function startInteractiveDashboard(): Promise<void> {
         colStart: 5 + grpText.length,
         colEnd: 5 + grpText.length + searchText.length + 2,
         onClick: () => {
-          state.searchActive = !state.searchActive;
+          state.searchActive = true;
           render();
         }
       });
     } else if (state.tab === "form") {
       const title = state.form.editingOriginalAlias
         ? isTr
-          ? `SUNUCU DUZENLE: ${state.form.editingOriginalAlias} (Tikla, Ok+Enter veya 1-9)`
-          : `EDIT SERVER: ${state.form.editingOriginalAlias} (Click, Arrows+Enter, or 1-9)`
+          ? `SUNUCU DUZENLE: ${state.form.editingOriginalAlias} (Secili satira dogrudan yazin, Enter ile ilerleyin)`
+          : `EDIT SERVER: ${state.form.editingOriginalAlias} (Type directly into selected field, press Enter for next)`
         : isTr
-        ? "YENI SUNUCU EKLE (Tikla, Ok+Enter veya 1-9 ile sec)"
-        : "ADD NEW SERVER (Click, Arrows+Enter, or press 1-9)";
+        ? "YENI SUNUCU EKLE (Secili satira dogrudan klavyeden yazin, Enter veya Ok ile ilerleyin)"
+        : "ADD NEW SERVER (Type directly into the highlighted field, press Enter or Arrows for next)";
       pushLine(` ${theme.accentBold(title)}`);
     } else if (state.tab === "scan") {
       pushLine(
@@ -1338,7 +1429,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     pushLine(" " + horizontalLine(cols - 2, "-"));
 
     // 4. Main Interactive Numbered List Area
-    // Reserve exactly 4 footer lines at the bottom so lines.length NEVER exceeds termRows
     const footerLinesCount = 4;
     const maxListRows = Math.max(4, termRows - lines.length - footerLinesCount);
     const startIdx = Math.max(
@@ -1382,6 +1472,20 @@ export async function startInteractiveDashboard(): Promise<void> {
       hitboxes.registerFullRow(`item-${actualIdx}`, rNum, cols, (isDouble) => {
         const alreadySelected = state.cursorByTab[state.tab] === actualIdx;
         state.cursorByTab[state.tab] = actualIdx;
+        state.form.hasTypedInCurrentRow = false;
+
+        // If user clicked a text field on the form, focus it for typing (never advance away on click)
+        if (state.tab === "form" && item.isTextField) {
+          setStatus(
+            isTr
+              ? "Simdi klavyeden yazin (Silmek icin Backspace, sonraki alan icin Enter)."
+              : "Type now on your keyboard (Backspace to erase, Enter for next field).",
+            "info"
+          );
+          render();
+          return;
+        }
+
         if (state.tab !== "hosts" || item.isAction || alreadySelected || isDouble) {
           void item.onActivate();
         } else {
@@ -1394,7 +1498,7 @@ export async function startInteractiveDashboard(): Promise<void> {
       pushLine("");
     }
 
-    // 5. Footer Area (Strictly 4 lines: divider, buttons, divider, status)
+    // 5. Footer Area (4 lines)
     pushLine(" " + horizontalLine(cols - 2, "-"));
 
     if (state.tab === "hosts") {
@@ -1506,6 +1610,64 @@ export async function startInteractiveDashboard(): Promise<void> {
           onClick: () => sp.run()
         });
       }
+    } else if (state.tab === "form") {
+      // Dedicated clickable [KAYDET], [KAYDET VE BAGLAN], [TEMIZLE], [GERI DON] buttons at bottom of Form
+      const saveLbl = isTr ? " [ KAYDET (F2) ] " : " [ SAVE (F2) ] ";
+      const connLbl = isTr ? " [ KAYDET VE BAGLAN ] " : " [ SAVE & CONNECT ] ";
+      const clrLbl = isTr ? " [ ALANI TEMIZLE ] " : " [ CLEAR FIELD ] ";
+      const backLbl = isTr ? " [ <- VAZGEC (ESC) ] " : " [ <- CANCEL (ESC) ] ";
+
+      let bCol = 2;
+      const fBtns = [
+        {
+          id: "f-save",
+          lbl: saveLbl,
+          fn: () => saveFormAndOptionallyConnect(false)
+        },
+        {
+          id: "f-conn",
+          lbl: connLbl,
+          fn: () => saveFormAndOptionallyConnect(true)
+        },
+        {
+          id: "f-clr",
+          lbl: clrLbl,
+          fn: () => {
+            const prop = getFormTextFieldProp(state.cursorByTab.form || 0);
+            if (prop) {
+              state.form[prop] = "";
+              render();
+            }
+          }
+        },
+        {
+          id: "f-back",
+          lbl: backLbl,
+          fn: () => {
+            state.tab = "hosts";
+            render();
+          }
+        }
+      ];
+
+      let lineStr = " ";
+      const spans: Array<{ id: string; c1: number; c2: number; fn: () => void | Promise<void> }> = [];
+      for (const b of fBtns) {
+        if (bCol + b.lbl.length > cols - 1) break;
+        spans.push({ id: b.id, c1: bCol, c2: bCol + b.lbl.length - 1, fn: b.fn });
+        lineStr += theme.inactiveTab(b.lbl.trim()) + " ";
+        bCol += b.lbl.length + 1;
+      }
+      const fRow = pushLine(lineStr);
+      for (const s of spans) {
+        hitboxes.register({
+          id: s.id,
+          row: fRow,
+          colStart: s.c1,
+          colEnd: s.c2,
+          onClick: () => s.fn()
+        });
+      }
     } else {
       const backLabel = isTr
         ? " [ <- Sunucu Listesine Don (ESC) ] "
@@ -1517,7 +1679,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         colStart: 2,
         colEnd: 2 + backLabel.length,
         onClick: () => {
-          state.form.activeEditField = null;
           state.tab = "hosts";
           render();
         }
@@ -1538,52 +1699,117 @@ export async function startInteractiveDashboard(): Promise<void> {
     renderFrameAtomic(lines, termCols, termRows);
   };
 
-  const handleFormFieldEditInput = (ev: ParsedInputEvent): boolean => {
-    const fIdx = state.form.activeEditField;
-    if (fIdx === null || state.tab !== "form") return false;
-    if (ev.type !== "key") return false;
+  /**
+   * Direct, Always-On Text Input Handler for the Form Tab (`+ Sunucu Ekle / Duzenle`).
+   * Whenever the cursor is on a text field row (0, 1, 2, 3, or 6), typing ANY character or digit
+   * writes directly into that field without requiring a prior 'Enter' mode toggle.
+   */
+  const handleFormTabInput = async (ev: ParsedInputEvent): Promise<boolean> => {
+    if (state.tab !== "form" || ev.type !== "key") return false;
+    const curRow = state.cursorByTab.form || 0;
+    const textProp = getFormTextFieldProp(curRow);
 
-    const getFieldKey = (
-      idx: number
-    ): "alias" | "hostname" | "user" | "port" | "proxyOrForwards" | null => {
-      if (idx === 0) return "alias";
-      if (idx === 1) return "hostname";
-      if (idx === 2) return "user";
-      if (idx === 3) return "port";
-      if (idx === 6) return "proxyOrForwards";
-      return null;
-    };
-
-    const prop = getFieldKey(fIdx);
-    if (!prop) {
-      state.form.activeEditField = null;
-      return false;
+    // Up / Down arrows always move between form rows
+    if (ev.name === "up") {
+      state.form.hasTypedInCurrentRow = false;
+      state.cursorByTab.form = Math.max(0, curRow - 1);
+      render();
+      return true;
+    }
+    if (ev.name === "down") {
+      state.form.hasTypedInCurrentRow = false;
+      state.cursorByTab.form = Math.min(currentItems.length - 1, curRow + 1);
+      render();
+      return true;
     }
 
-    if (ev.name === "escape" || ev.name === "enter" || ev.name === "down" || ev.name === "up") {
-      state.form.activeEditField = null;
-      if (ev.name === "down" || ev.name === "enter") {
-        state.cursorByTab.form = Math.min(currentItems.length - 1, state.cursorByTab.form + 1);
-      } else if (ev.name === "up") {
-        state.cursorByTab.form = Math.max(0, state.cursorByTab.form - 1);
+    // If current row is a cycle field ([5] SSH Key or [6] Group), Left/Right/Space/Enter cycles it
+    if (curRow === 4 || curRow === 5) {
+      if (ev.name === "left" || ev.name === "right" || ev.name === "enter" || ev.name === "space") {
+        const item = currentItems[curRow];
+        if (item) await item.onActivate();
+        return true;
       }
-      render();
-      return true;
     }
 
-    if (ev.name === "backspace" || ev.name === "delete") {
-      state.form[prop] = state.form[prop].slice(0, -1);
-      render();
-      return true;
+    // If current row is a TEXT FIELD (0: Alias, 1: IP/Host, 2: User, 3: Port, 6: Proxy/Forwards):
+    if (textProp) {
+      if (ev.name === "backspace" || ev.name === "delete") {
+        state.form[textProp] = state.form[textProp].slice(0, -1);
+        state.form.hasTypedInCurrentRow = true;
+        render();
+        return true;
+      }
+
+      if (ev.name === "clear-line") {
+        state.form[textProp] = "";
+        state.form.hasTypedInCurrentRow = true;
+        render();
+        return true;
+      }
+
+      if (ev.name === "enter") {
+        const item = currentItems[curRow];
+        if (item) await item.onActivate();
+        return true;
+      }
+
+      if ((ev.name === "char" || ev.name === "space") && ev.char) {
+        // For Port field (row 3), only accept digits
+        if (textProp === "port") {
+          if (/^\d$/.test(ev.char)) {
+            // If user starts typing a new port over default '22' on first keystroke, replace or append cleanly
+            if (!state.form.hasTypedInCurrentRow && state.form.port === "22") {
+              state.form.port = ev.char;
+            } else {
+              state.form.port += ev.char;
+            }
+            state.form.hasTypedInCurrentRow = true;
+            render();
+          }
+          return true;
+        }
+
+        // For Alias field (row 0), convert space to dash '-'
+        if (textProp === "alias" && ev.char === " ") {
+          state.form.alias += "-";
+          state.form.hasTypedInCurrentRow = true;
+          render();
+          return true;
+        }
+
+        // For User field (row 2), if user starts typing a new username on first keystroke of a new host, replace default cleanly
+        if (
+          textProp === "user" &&
+          !state.form.hasTypedInCurrentRow &&
+          !state.form.editingOriginalAlias
+        ) {
+          state.form.user = ev.char;
+          state.form.hasTypedInCurrentRow = true;
+          render();
+          return true;
+        }
+
+        state.form[textProp] += ev.char;
+        state.form.hasTypedInCurrentRow = true;
+        render();
+        return true;
+      }
+
+      if (ev.name === "escape") {
+        state.tab = "hosts";
+        render();
+        return true;
+      }
+
+      // F2 saves immediately from anywhere in the form
+      if (ev.name === "f2") {
+        await saveFormAndOptionallyConnect(false);
+        return true;
+      }
     }
 
-    if ((ev.name === "char" || ev.name === "space") && ev.char) {
-      state.form[prop] += ev.char;
-      render();
-      return true;
-    }
-
-    return true;
+    return false;
   };
 
   enableMouseAndAltScreen();
@@ -1607,9 +1833,6 @@ export async function startInteractiveDashboard(): Promise<void> {
       }
 
       if (ev.type === "mouse-click") {
-        if (state.form.activeEditField !== null) {
-          state.form.activeEditField = null;
-        }
         hitboxes.handleMouseClick(ev.row, ev.col);
         continue;
       }
@@ -1628,6 +1851,7 @@ export async function startInteractiveDashboard(): Promise<void> {
           ev.direction === "up"
             ? Math.max(0, cur - 1)
             : Math.min(Math.max(0, currentItems.length - 1), cur + 1);
+        state.form.hasTypedInCurrentRow = false;
         render();
         continue;
       }
@@ -1682,10 +1906,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      if (handleFormFieldEditInput(ev)) {
-        continue;
-      }
-
+      // Active Search Bar Input on Hosts Tab
       if (state.searchActive) {
         if (ev.name === "escape" || ev.name === "enter") {
           if (ev.name === "escape") state.searchQuery = "";
@@ -1700,6 +1921,12 @@ export async function startInteractiveDashboard(): Promise<void> {
           render();
           continue;
         }
+        if (ev.name === "clear-line") {
+          state.searchQuery = "";
+          state.cursorByTab.hosts = 0;
+          render();
+          continue;
+        }
         if ((ev.name === "char" || ev.name === "space") && ev.char) {
           state.searchQuery += ev.char;
           state.cursorByTab.hosts = 0;
@@ -1709,14 +1936,20 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
+      // Form Tab Always-On Text Input
+      if (await handleFormTabInput(ev)) {
+        continue;
+      }
+
+      // Top Tab Navigation: Tab / Shift+Tab, F1-F5, or Left/Right (when not on Form text field)
       const tabOrder: ScreenTab[] = ["hosts", "form", "scan", "keys", "settings"];
-      if (ev.name === "right" || ev.name === "tab") {
+      if (ev.name === "tab" || (ev.name === "right" && state.tab !== "form")) {
         const nextIdx = (tabOrder.indexOf(state.tab) + 1) % tabOrder.length;
         state.tab = tabOrder[nextIdx];
         render();
         continue;
       }
-      if (ev.name === "left" || ev.name === "shift-tab") {
+      if (ev.name === "shift-tab" || (ev.name === "left" && state.tab !== "form")) {
         const prevIdx = (tabOrder.indexOf(state.tab) - 1 + tabOrder.length) % tabOrder.length;
         state.tab = tabOrder[prevIdx];
         render();
@@ -1779,13 +2012,18 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
+      // Number Shortcuts 1..9
       if (ev.name === "char" && ev.char && /^[1-9]$/.test(ev.char)) {
         const targetNum = Number(ev.char);
         const idx = currentItems.findIndex((it) => it.num === targetNum);
         if (idx !== -1) {
           const item = currentItems[idx];
           state.cursorByTab[state.tab] = idx;
-          await item.onActivate();
+          if (state.tab === "form" && item.isTextField) {
+            render();
+          } else {
+            await item.onActivate();
+          }
         }
         continue;
       }

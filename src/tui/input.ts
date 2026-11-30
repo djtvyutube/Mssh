@@ -73,6 +73,7 @@ export type ParsedInputEvent =
         | "escape"
         | "backspace"
         | "delete"
+        | "clear-line"
         | "pageup"
         | "pagedown"
         | "home"
@@ -101,7 +102,11 @@ export function disableMouseAndLeaveAltScreen(): void {
 }
 
 export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
-  const str = chunk.toString("utf8");
+  // Strip bracketed paste wrapper sequences if present
+  const str = chunk
+    .toString("utf8")
+    .replace(/\x1b\[200~/g, "")
+    .replace(/\x1b\[201~/g, "");
   const events: ParsedInputEvent[] = [];
 
   const sgrRegex = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g;
@@ -139,7 +144,7 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
 }
 
 const KEY_TOKEN_REGEX =
-  /\x1b\[M[\s\S]{3}|\x1b\[(?:[ABCDZHF]|11~|12~|13~|14~|15~|1~|3~|4~|5~|6~|\[\w)|\x1bO[ABCDPQRSFH]|\x1b\[[0-9;]*[A-Za-z~]|\r\n|\r|\n|\t|\u0003|\u007f|\b|\u001b|[\s\S]/gu;
+  /\x1b\[M[\s\S]{3}|\x1b\[(?:[ABCDZHF]|11~|12~|13~|14~|15~|1~|3~|4~|5~|6~|\[\w)|\x1bO[ABCDPQRSFH]|\x1b\[[0-9;?]*[A-Za-z~]|\r\n|\r|\n|\t|\u0003|\u0015|\u0017|\u007f|\b|\u001b|[\s\S]/gu;
 
 function parseKeySegment(seg: string): ParsedInputEvent[] {
   if (!seg) return [];
@@ -166,6 +171,8 @@ function parseKeySegment(seg: string): ParsedInputEvent[] {
 
     if (tok === "\u0003") {
       events.push({ type: "key", name: "ctrl-c", raw: tok });
+    } else if (tok === "\u0015" || tok === "\u0017") {
+      events.push({ type: "key", name: "clear-line", raw: tok });
     } else if (tok === "\r" || tok === "\n" || tok === "\r\n") {
       events.push({ type: "key", name: "enter", raw: tok });
     } else if (tok === "\t") {
