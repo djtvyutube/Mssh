@@ -1,7 +1,7 @@
-# MSSH - SSH Bağlantı Menüsü, Anahtar Yöneticisi ve MCP Sunucusu
+a# MSSH - SSH Bağlantı Menüsü, Anahtar Yöneticisi ve MCP Sunucusu
 
 ```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.1 - SSH BAGLANTI MENUSU
+  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.2 - SSH BAGLANTI MENUSU
   ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SISTEM    : Windows 10 / 11 / Server & Tum Linux Dagitimlari
   ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [HAZIR]
   ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  KAYITLAR  : Sunucular & SSH Anahtarlari

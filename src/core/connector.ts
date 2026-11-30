@@ -426,6 +426,64 @@ export async function executeConnectionHandoff(
   process.exit(res.status ?? 0);
 }
 
+export function buildSftpArgs(host: HostProfile): string[] {
+  const args: string[] = [];
+  if (host.port && host.port !== 22) {
+    args.push("-P", String(host.port));
+  }
+  const resolvedKey = resolveIdentityFilePath(host.identityFile);
+  if (resolvedKey) {
+    args.push("-i", resolvedKey);
+    args.push("-o", "IdentitiesOnly=yes");
+  }
+  if (host.proxyJump) {
+    args.push("-J", host.proxyJump);
+  }
+  if (host.compression) {
+    args.push("-C");
+  }
+  args.push(`${host.user}@${host.hostname}`);
+  return args;
+}
+
+/**
+ * Hands over the terminal to native OpenSSH 'sftp' for interactive file transfer
+ * and terminates MSSH completely.
+ */
+export async function executeSftpHandoff(host: HostProfile): Promise<never> {
+  const resolvedKey = resolveIdentityFilePath(host.identityFile);
+  if (resolvedKey && fs.existsSync(resolvedKey)) {
+    const perm = checkKeyPermissions(resolvedKey);
+    if (!perm.secure) {
+      fixKeyPermissions(resolvedKey);
+    }
+  }
+
+  recordHostConnection(host.alias);
+  const sftpArgs = buildSftpArgs(host);
+  const handoffFile = process.env.MSSH_HANDOFF_FILE;
+  const handoffFormat =
+    process.env.MSSH_HANDOFF_FORMAT || (process.platform === "win32" ? "cmd" : "posix");
+
+  process.stdout.write(
+    `${theme.execTag()} Opening native SFTP session to ${theme.accentBold(host.alias)} (${host.user}@${host.hostname}:${host.port})...\n`
+  );
+
+  if (handoffFile) {
+    const cmdLine =
+      handoffFormat === "cmd"
+        ? ["sftp", ...sftpArgs.map(quoteWindowsCmdArg)].join(" ")
+        : ["sftp", ...sftpArgs.map(quotePosixArg)].join(" ");
+    fs.writeFileSync(handoffFile, cmdLine + "\n", { encoding: "utf8", mode: 0o600 });
+    process.exit(0);
+  }
+
+  process.removeAllListeners("SIGINT");
+  process.on("SIGINT", () => {});
+  const res = spawnSync("sftp", sftpArgs, { stdio: "inherit" });
+  process.exit(res.status ?? 0);
+}
+
 export interface RemoteCommandExecResult {
   alias: string;
   command: string;

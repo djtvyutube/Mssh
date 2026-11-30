@@ -1,6 +1,8 @@
 import {
   detectOpenSshVersion,
   executeConnectionHandoff,
+  executeRemoteCommandViaSsh,
+  executeSftpHandoff,
   formatSshCommandForDisplay,
   testHostConnection
 } from "../core/connector";
@@ -29,6 +31,7 @@ import {
   listHosts,
   loadAllHosts,
   removeHost,
+  togglePinHost,
   updateConfig,
   upsertHost
 } from "../core/store";
@@ -567,6 +570,87 @@ export async function runCli(argv: string[]): Promise<void> {
       process.exit(1);
     }
     process.stdout.write(`${theme.okTag()} Removed host: ${theme.accentBold(alias)}\n`);
+    return;
+  }
+
+  // PIN / FAVORITE
+  if (first === "pin" || first === "fav") {
+    const alias = positional[0];
+    if (!alias) {
+      process.stderr.write(`${theme.errTag()} Usage: mssh pin <alias>\n`);
+      process.exit(1);
+    }
+    const host = findBestMatchingHost(alias);
+    if (!host) {
+      process.stderr.write(`${theme.errTag()} Host not found: '${alias}'\n`);
+      process.exit(1);
+    }
+    const pinned = togglePinHost(host.alias);
+    process.stdout.write(
+      `${theme.okTag()} Host '${theme.accentBold(host.alias)}' is now ${
+        pinned ? "PINNED [*]" : "UNPINNED"
+      }\n`
+    );
+    return;
+  }
+
+  // SFTP FILE TRANSFER
+  if (first === "sftp") {
+    const alias = positional[0];
+    if (!alias) {
+      process.stderr.write(`${theme.errTag()} Usage: mssh sftp <alias>\n`);
+      process.exit(1);
+    }
+    const host = findBestMatchingHost(alias);
+    if (!host) {
+      process.stderr.write(`${theme.errTag()} Host not found: '${alias}'\n`);
+      process.exit(1);
+    }
+    await executeSftpHandoff(host);
+    return;
+  }
+
+  // EXEC (SINGLE OR MULTI-HOST COMMAND EXECUTION)
+  if (first === "exec" || first === "run") {
+    const targetSpec = positional[0];
+    const cmdText = positional.slice(1).join(" ");
+    if (!targetSpec || !cmdText) {
+      process.stderr.write(
+        `${theme.errTag()} Usage: mssh exec <alias|ALL> "<command>"\n`
+      );
+      process.exit(1);
+    }
+
+    const targets: typeof positional extends string[] ? ReturnType<typeof loadAllHosts> : never =
+      targetSpec.toUpperCase() === "ALL"
+        ? loadAllHosts()
+        : (() => {
+            const h = findBestMatchingHost(targetSpec);
+            return h ? [h] : listHosts({ group: targetSpec });
+          })();
+
+    if (targets.length === 0) {
+      process.stderr.write(`${theme.errTag()} No host(s) matched '${targetSpec}'\n`);
+      process.exit(1);
+    }
+
+    for (const h of targets) {
+      process.stdout.write(
+        `${theme.execTag()} [${theme.accentBold(h.alias)}] ${h.user}@${h.hostname}:${h.port} -> ${cmdText}\n`
+      );
+      try {
+        const res = executeRemoteCommandViaSsh(h, cmdText);
+        if (res.stdout.trim()) {
+          process.stdout.write(res.stdout.trim() + "\n");
+        }
+        if (res.stderr.trim()) {
+          process.stderr.write(theme.warning(res.stderr.trim()) + "\n");
+        }
+      } catch (err) {
+        process.stderr.write(`${theme.errTag()} [${h.alias}] ${(err as Error).message}\n`);
+      }
+      process.stdout.write(horizontalLine(72, "-") + "\n");
+    }
     return;
   }
 

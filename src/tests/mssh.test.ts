@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  buildSftpArgs,
   buildSshArgs,
   formatPosixHandoffCommand,
   formatSshCommandForDisplay,
@@ -19,12 +20,14 @@ import {
   importProfilesFromFile,
   listHosts,
   removeHost,
+  togglePinHost,
   updateConfig,
   upsertHost
 } from "../core/store";
 import { processJsonRpcRequest } from "../mcp/server";
 import { HitboxRegistry, parseTerminalInputChunk } from "../tui/input";
 import { renderBannerLines } from "../ui/banner";
+import { clampAnsi, stripAnsi } from "../ui/theme";
 
 test("MSSH Core & MCP Test Suite", async (t) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mssh-test-"));
@@ -256,6 +259,19 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.equal(arrowEvents[0].type === "key" && arrowEvents[0].name, "up");
     assert.equal(arrowEvents[1].type === "key" && arrowEvents[1].name, "down");
     assert.equal(arrowEvents[2].type === "key" && arrowEvents[2].char, "1");
+
+    // Verify clampAnsi prevents line wrapping while preserving ANSI colors
+    const clamped = clampAnsi("\x1b[1;38;5;45mABCDEFGHIJKLMNOPQRSTUVWXYZ\x1b[0m", 10);
+    assert.equal(stripAnsi(clamped).length, 10);
+    assert.equal(stripAnsi(clamped), "ABCDEFGHIJ");
+
+    // Verify SFTP argument builder and favorite pinning
+    const sftpHost = findBestMatchingHost("staging-db");
+    assert.ok(sftpHost);
+    const sftpArgs = buildSftpArgs(sftpHost);
+    assert.equal(sftpArgs[sftpArgs.length - 1], "postgres@192.168.1.50");
+    assert.equal(togglePinHost("staging-db"), true);
+    assert.equal(listHosts()[0].alias, "staging-db");
 
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({

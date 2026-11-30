@@ -6,7 +6,7 @@ import { detectDefaultLanguage } from "../i18n";
 import { syncToSshConfig } from "./sshConfigSync";
 import { HostProfile, MsshConfig, PortForwardRule } from "./types";
 
-export const MSSH_VERSION = "1.0.1";
+export const MSSH_VERSION = "1.0.2";
 
 export function getMsshHome(): string {
   return process.env.MSSH_HOME || path.join(os.homedir(), ".mssh");
@@ -126,7 +126,12 @@ export function loadAllHosts(): HostProfile[] {
 }
 
 export function saveAllHosts(hosts: HostProfile[]): void {
-  const sorted = [...hosts].sort((a, b) => a.alias.localeCompare(b.alias));
+  const sorted = [...hosts].sort((a, b) => {
+    const pinA = a.pinned ? 1 : 0;
+    const pinB = b.pinned ? 1 : 0;
+    if (pinA !== pinB) return pinB - pinA;
+    return a.alias.localeCompare(b.alias);
+  });
   atomicWriteJson(getHostsPath(), sorted);
   const cfg = getConfig();
   if (cfg.autoSyncSshConfig && !process.env.MSSH_SKIP_SSH_CONFIG_SYNC) {
@@ -202,6 +207,7 @@ export function normalizeHostProfile(input: Partial<HostProfile> & { alias: stri
     group: (input.group || "DEFAULT").trim().toUpperCase(),
     tags,
     description: input.description?.trim() || undefined,
+    pinned: Boolean(input.pinned),
     allowMcpExec: input.allowMcpExec !== undefined ? Boolean(input.allowMcpExec) : true,
     createdAt: input.createdAt || now,
     updatedAt: now,
@@ -308,6 +314,15 @@ export function recordHostConnection(alias: string): void {
   target.lastConnectedAt = new Date().toISOString();
   target.connectionCount = (target.connectionCount || 0) + 1;
   saveAllHosts(hosts);
+}
+
+export function togglePinHost(alias: string): boolean {
+  const hosts = loadAllHosts();
+  const target = hosts.find((h) => h.alias.toLowerCase() === alias.toLowerCase());
+  if (!target) return false;
+  target.pinned = !target.pinned;
+  saveAllHosts(hosts);
+  return Boolean(target.pinned);
 }
 
 export interface PortableBackupBundle {

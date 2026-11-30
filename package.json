@@ -1,6 +1,6 @@
 {
   "name": "mssh",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Cross-platform SSH connection menu, interactive TUI, SSH key manager, network scanner, and MCP server.",
   "homepage": "https://github.com/djtvyutube/Mssh",
   "repository": {

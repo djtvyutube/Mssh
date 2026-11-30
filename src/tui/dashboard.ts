@@ -2,6 +2,7 @@ import path from "node:path";
 import {
   detectOpenSshVersion,
   executeConnectionHandoff,
+  executeSftpHandoff,
   formatSshCommandForDisplay,
   testHostConnection
 } from "../core/connector";
@@ -29,15 +30,18 @@ import {
   listHosts,
   loadAllHosts,
   removeHost,
+  togglePinHost,
   updateConfig,
   upsertHost
 } from "../core/store";
-import { AnimationMode, HandoffMode, HostProfile, SshKeyInfo } from "../core/types";
+import { AnimationMode, HandoffMode, HostProfile } from "../core/types";
 import { checkRemoteVersion, performSelfUpdate } from "../core/updater";
 import { playStartupAnimation } from "../ui/animations";
+import { renderBannerLines } from "../ui/banner";
 import {
   horizontalLine,
   padRightVisible,
+  renderFrameAtomic,
   stripAnsi,
   theme,
   truncateVisible
@@ -62,19 +66,19 @@ interface HostFormDraft {
   identityFile: string;
   group: string;
   proxyOrForwards: string;
-  activeEditField: number | null; // 0..6 when typing into a field
+  activeEditField: number | null;
 }
 
 interface UiItem {
-  num: number;        // 1-based shortcut number displayed as [1], [2]...
+  num: number;
   label: string;
   rightText?: string;
-  badge?: string;
   isAction?: boolean;
   onActivate: () => void | Promise<void>;
 }
 
 interface TuiState {
+  runtimeVersion: string;
   showOnboarding: boolean;
   onboardingCursor: number;
   tab: ScreenTab;
@@ -90,18 +94,21 @@ interface TuiState {
 
 const GROUPS_CYCLE = ["DEFAULT", "PROD", "STAGING", "DEV", "LAN"];
 
-function createDefaultFormDraft(existing?: HostProfile): HostFormDraft {
+function createDefaultFormDraft(existing?: HostProfile, isClone = false): HostFormDraft {
   const cfg = getConfig();
   return {
-    editingOriginalAlias: existing?.alias,
-    alias: existing?.alias || "",
+    editingOriginalAlias: isClone ? undefined : existing?.alias,
+    alias: existing ? (isClone ? `${existing.alias}-2` : existing.alias) : "",
     hostname: existing?.hostname || "",
     user: existing?.user || cfg.defaultUser || "root",
     port: String(existing?.port || cfg.defaultPort || 22),
     identityFile: existing?.identityFile || "",
     group: existing?.group || "DEFAULT",
     proxyOrForwards: existing
-      ? [existing.proxyJump ? `J:${existing.proxyJump}` : "", formatForwardsInput(existing.forwards)]
+      ? [
+          existing.proxyJump ? `J:${existing.proxyJump}` : "",
+          formatForwardsInput(existing.forwards)
+        ]
           .filter(Boolean)
           .join(", ")
       : "",
@@ -136,6 +143,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
   const isTrInit = initialCfg.lang === "tr";
   const state: TuiState = {
+    runtimeVersion: MSSH_VERSION,
     showOnboarding: !initialCfg.firstRunCompleted,
     onboardingCursor: 0,
     tab: "hosts",
@@ -157,7 +165,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     form: createDefaultFormDraft()
   };
 
-  // Non-blocking background update check
   if (initialCfg.autoCheckUpdates) {
     checkRemoteVersion(2200)
       .then((up) => {
@@ -225,13 +232,26 @@ export async function startInteractiveDashboard(): Promise<void> {
     await executeConnectionHandoff(host, { mode: modeOverride || cfg.handoffMode });
   };
 
+  const openSftpToHost = async (host: HostProfile): Promise<void> => {
+    if (process.stdin.isTTY) {
+      try {
+        process.stdin.setRawMode(false);
+      } catch {
+        // Ignore
+      }
+      process.stdin.pause();
+    }
+    disableMouseAndLeaveAltScreen();
+    await executeSftpHandoff(host);
+  };
+
   const triggerHistoryImport = (): void => {
     const isTr = getConfig().lang === "tr";
     const res = importDiscoveredConnections();
     if (res.imported > 0) {
       setStatus(
         isTr
-          ? `${res.imported} yeni SSH baglantisi bulundu ve listeye eklendi (Toplam taranan: ${res.totalDiscovered}).`
+          ? `${res.imported} yeni SSH baglantisi bulundu ve listeye eklendi (Toplam: ${res.totalDiscovered}).`
           : `Imported ${res.imported} new SSH connection(s) into your list (${res.totalDiscovered} discovered).`,
         "ok"
       );
@@ -320,10 +340,46 @@ export async function startInteractiveDashboard(): Promise<void> {
     render();
   };
 
-  const openAddForm = (existing?: HostProfile): void => {
-    state.form = createDefaultFormDraft(existing);
+  const triggerBatchHealthCheck = async (): Promise<void> => {
+    const isTr = getConfig().lang === "tr";
+    const hosts = loadAllHosts();
+    if (hosts.length === 0) {
+      setStatus(
+        isTr ? "Kontrol edilecek kayitli sunucu yok." : "No saved hosts to check.",
+        "warn"
+      );
+      render();
+      return;
+    }
+
+    setStatus(
+      isTr
+        ? `${hosts.length} sunucunun erisilebilirlik ve gecikme testi yapiliyor...`
+        : `Running batch reachability test across ${hosts.length} host(s)...`,
+      "info"
+    );
+    render();
+
+    const results = await Promise.all(hosts.map((h) => testHostConnection(h, 2200)));
+    const online = results.filter((r) => r.tcpReachable);
+    const summary = results
+      .slice(0, 5)
+      .map((r) => `${r.alias}:${r.tcpReachable ? `${r.latencyMs}ms` : "OFF"}`)
+      .join(" | ");
+
+    setStatus(
+      isTr
+        ? `Toplu Test: ${online.length}/${hosts.length} sunucu aktif (${summary})`
+        : `Batch Check: ${online.length}/${hosts.length} online (${summary})`,
+      online.length === hosts.length ? "ok" : "warn"
+    );
+    render();
+  };
+
+  const openAddForm = (existing?: HostProfile, isClone = false): void => {
+    state.form = createDefaultFormDraft(existing, isClone);
     state.tab = "form";
-    state.cursorByTab.form = existing ? 7 : 0;
+    state.cursorByTab.form = existing && !isClone ? 7 : 0;
     render();
   };
 
@@ -401,10 +457,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     }
   };
 
-  /**
-   * Builds the current screen's numbered interactive items list (`[1]`, `[2]`, `[3]`...)
-   * so that Mouse Clicks, Up/Down Arrow Keys + Enter, AND 1-9 Number Keys all operate on the exact same items!
-   */
   const buildScreenItems = (): UiItem[] => {
     const cfg = getConfig();
     const isTr = cfg.lang === "tr";
@@ -413,12 +465,13 @@ export async function startInteractiveDashboard(): Promise<void> {
     if (state.tab === "hosts") {
       const hosts = getFilteredHosts();
       hosts.forEach((h, idx) => {
+        const pinPrefix = h.pinned ? "[*] " : "";
         const keyBadge = h.identityFile ? `Key:${path.basename(h.identityFile)}` : "";
         const jumpBadge = h.proxyJump ? `Jump:${h.proxyJump}` : "";
         const extra = [h.group, keyBadge, jumpBadge].filter(Boolean).join(" | ");
         items.push({
           num: idx + 1,
-          label: `${h.alias.padEnd(18, " ")} ${h.user}@${h.hostname}:${h.port}`,
+          label: `${(pinPrefix + h.alias).padEnd(20, " ")} ${h.user}@${h.hostname}:${h.port}`,
           rightText: extra,
           onActivate: async () => {
             await connectToHost(h);
@@ -426,7 +479,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         });
       });
 
-      // Always append direct accessible action items at the bottom of the host list
       items.push({
         num: items.length + 1,
         label: isTr ? "[+] Yeni Sunucu Ekle" : "[+] Add New SSH Server",
@@ -471,7 +523,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 1,
-        label: `${(isTr ? "Sunucu Adi (Alias)" : "Server Name (Alias)").padEnd(28, " ")}: ${fmtVal(
+        label: `${(isTr ? "Sunucu Adi (Alias)" : "Server Name (Alias)").padEnd(26, " ")}: ${fmtVal(
           d.alias,
           isTr ? "ornek: prod-sunucu" : "e.g. prod-server",
           0
@@ -485,7 +537,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 2,
-        label: `${(isTr ? "IP Adresi veya Hostname" : "IP Address or Hostname").padEnd(28, " ")}: ${fmtVal(
+        label: `${(isTr ? "IP Adresi veya Hostname" : "IP Address or Hostname").padEnd(26, " ")}: ${fmtVal(
           d.hostname,
           isTr ? "ornek: 192.168.1.50" : "e.g. 192.168.1.50",
           1
@@ -499,7 +551,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 3,
-        label: `${(isTr ? "Kullanici Adi (User)" : "SSH Username").padEnd(28, " ")}: ${fmtVal(
+        label: `${(isTr ? "Kullanici Adi (User)" : "SSH Username").padEnd(26, " ")}: ${fmtVal(
           d.user,
           "root",
           2
@@ -513,7 +565,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 4,
-        label: `${(isTr ? "SSH Port" : "SSH Port").padEnd(28, " ")}: ${fmtVal(d.port, "22", 3)}`,
+        label: `${(isTr ? "SSH Port" : "SSH Port").padEnd(26, " ")}: ${fmtVal(d.port, "22", 3)}`,
         rightText: isTr ? "Enter: Yaz" : "Enter: Type",
         onActivate: () => {
           d.activeEditField = d.activeEditField === 3 ? null : 3;
@@ -522,14 +574,14 @@ export async function startInteractiveDashboard(): Promise<void> {
       });
 
       const keyDisplay = d.identityFile
-        ? `${path.basename(d.identityFile)} (${d.identityFile})`
+        ? path.basename(d.identityFile)
         : isTr
-        ? "Varsayilan / Parola ile Giris"
-        : "Default / Password Auth";
+        ? "Varsayilan / Parola"
+        : "Default / Password";
 
       items.push({
         num: 5,
-        label: `${(isTr ? "SSH Anahtari (Key)" : "SSH Key").padEnd(28, " ")}: < ${theme.accentBold(
+        label: `${(isTr ? "SSH Anahtari (Key)" : "SSH Key").padEnd(26, " ")}: < ${theme.accentBold(
           keyDisplay
         )} >`,
         rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Cycle",
@@ -544,7 +596,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 6,
-        label: `${(isTr ? "Grup / Ortam" : "Group / Environment").padEnd(28, " ")}: < ${theme.accentBold(
+        label: `${(isTr ? "Grup / Ortam" : "Group / Environment").padEnd(26, " ")}: < ${theme.accentBold(
           d.group
         )} >`,
         rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Cycle",
@@ -558,9 +610,9 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       items.push({
         num: 7,
-        label: `${(isTr ? "ProxyJump / Port Yonlendirme" : "ProxyJump / Port Forwards").padEnd(28, " ")}: ${fmtVal(
+        label: `${(isTr ? "ProxyJump / Port Yonl." : "ProxyJump / Forwards").padEnd(26, " ")}: ${fmtVal(
           d.proxyOrForwards,
-          isTr ? "opsiyonel: L:8080:localhost:80" : "optional: L:8080:localhost:80",
+          "L:8080:localhost:80",
           6
         )}`,
         rightText: isTr ? "Enter: Yaz" : "Enter: Type",
@@ -605,7 +657,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         label: isTr
           ? "Onceki SSH Baglantilarini Otomatik Tara ve Listeye Ekle"
           : "Scan and Import Previous SSH Connections on This Computer",
-        rightText: "PowerShell/Bash/Config/PuTTY",
+        rightText: "History/Config/PuTTY",
         isAction: true,
         onActivate: () => triggerHistoryImport()
       });
@@ -625,9 +677,21 @@ export async function startInteractiveDashboard(): Promise<void> {
       items.push({
         num: 3,
         label: isTr
-          ? `Sunucu Listesini Sistemin ~/.ssh/config Dosyasina Esitle`
-          : `Synchronize Host List to System ~/.ssh/config`,
-        rightText: truncateVisible(sshCfgPath, 28),
+          ? "Kayitli Tum Sunucularda Toplu Erisim ve Gecikme (Ping) Testi Yap"
+          : "Run Batch Reachability & Latency Check Across All Saved Hosts",
+        rightText: "Batch TCP Check",
+        isAction: true,
+        onActivate: async () => {
+          await triggerBatchHealthCheck();
+        }
+      });
+
+      items.push({
+        num: 4,
+        label: isTr
+          ? "Sunucu Listesini Sistemin ~/.ssh/config Dosyasina Esitle"
+          : "Synchronize Host List to System ~/.ssh/config",
+        rightText: truncateVisible(sshCfgPath, 24),
         isAction: true,
         onActivate: () => {
           const all = loadAllHosts();
@@ -643,7 +707,7 @@ export async function startInteractiveDashboard(): Promise<void> {
       });
 
       items.push({
-        num: 4,
+        num: 5,
         label: isTr
           ? "Tum Sunucu Listesini Yedekle (~/.mssh/mssh-backup.json)"
           : "Backup All Saved Hosts to File (~/.mssh/mssh-backup.json)",
@@ -663,7 +727,7 @@ export async function startInteractiveDashboard(): Promise<void> {
       });
 
       items.push({
-        num: 5,
+        num: 6,
         label: isTr
           ? "Yedek Dosyasindan Sunuculari Geri Yukle (~/.mssh/mssh-backup.json)"
           : "Restore Hosts from Backup File (~/.mssh/mssh-backup.json)",
@@ -808,11 +872,11 @@ export async function startInteractiveDashboard(): Promise<void> {
             ? "IZIN: GUVENLI"
             : "PERM: SECURE"
           : isTr
-          ? "IZIN: ACIK (Duzeltmek icin tikla)"
-          : "PERM: OPEN (Click to fix)";
+          ? "IZIN: ACIK (Tikla Onar)"
+          : "PERM: OPEN (Click Fix)";
         items.push({
           num: items.length + 1,
-          label: `${isCurrentKey ? "(*)" : "( )"} ${k.name.padEnd(20, " ")} [${k.type}] ${
+          label: `${isCurrentKey ? "(*)" : "( )"} ${k.name.padEnd(18, " ")} [${k.type}] ${
             k.fingerprint || ""
           }`,
           rightText: permLabel,
@@ -845,7 +909,7 @@ export async function startInteractiveDashboard(): Promise<void> {
     // SETTINGS TAB
     items.push({
       num: 1,
-      label: `${(isTr ? "Arayuz Dili / Language" : "Interface Language").padEnd(36, " ")}: < ${theme.accentBold(
+      label: `${(isTr ? "Arayuz Dili / Language" : "Interface Language").padEnd(34, " ")}: < ${theme.accentBold(
         cfg.lang === "tr" ? "TURKCE (TR)" : "ENGLISH (EN)"
       )} >`,
       rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Toggle",
@@ -864,7 +928,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     items.push({
       num: 2,
-      label: `${(isTr ? "Baglanti Acilis Modu" : "Connection Launch Mode").padEnd(36, " ")}: < ${theme.accentBold(
+      label: `${(isTr ? "Baglanti Acilis Modu" : "Connection Launch Mode").padEnd(34, " ")}: < ${theme.accentBold(
         cfg.handoffMode === "inline"
           ? isTr
             ? "Mevcut Terminal (MSSH Kapanir)"
@@ -889,7 +953,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     items.push({
       num: 3,
-      label: `${(isTr ? "Acilis Animasyonu" : "Startup Animation").padEnd(36, " ")}: < ${theme.accentBold(
+      label: `${(isTr ? "Acilis Animasyonu" : "Startup Animation").padEnd(34, " ")}: < ${theme.accentBold(
         cfg.animations.toUpperCase()
       )} >`,
       rightText: "ON / FAST / OFF",
@@ -904,7 +968,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     items.push({
       num: 4,
-      label: `${(isTr ? "otomatik ~/.ssh/config Esitleme" : "Auto-Sync ~/.ssh/config").padEnd(36, " ")}: < ${
+      label: `${(isTr ? "Otomatik ~/.ssh/config Esitleme" : "Auto-Sync ~/.ssh/config").padEnd(34, " ")}: < ${
         cfg.autoSyncSshConfig ? theme.success(isTr ? "ACIK" : "ON") : theme.warning(isTr ? "KAPALI" : "OFF")
       } >`,
       rightText: isTr ? "Tikla/Enter: Degistir" : "Click/Enter: Toggle",
@@ -918,8 +982,8 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     items.push({
       num: 5,
-      label: `${(isTr ? "Yapay Zeka (MCP) Uzak Komut Izni" : "AI (MCP) Remote Command Execution").padEnd(
-        36,
+      label: `${(isTr ? "Yapay Zeka (MCP) Uzak Komut Izni" : "AI (MCP) Remote Command Exec").padEnd(
+        34,
         " "
       )}: < ${
         cfg.mcpPolicy.allowRemoteExec
@@ -943,8 +1007,8 @@ export async function startInteractiveDashboard(): Promise<void> {
     items.push({
       num: 6,
       label: isTr
-        ? `[ GITHUB DEPOSUNDAN MSSH'I GUNCELLE (Mevcut: v${MSSH_VERSION}) ]`
-        : `[ SELF-UPDATE MSSH FROM GITHUB REPOSITORY (Current: v${MSSH_VERSION}) ]`,
+        ? `[ GITHUB DEPOSUNDAN MSSH'I GUNCELLE (Surum: v${state.runtimeVersion}) ]`
+        : `[ SELF-UPDATE MSSH FROM GITHUB REPOSITORY (Version: v${state.runtimeVersion}) ]`,
       rightText: "github.com/djtvyutube/Mssh",
       isAction: true,
       onActivate: async () => {
@@ -956,6 +1020,9 @@ export async function startInteractiveDashboard(): Promise<void> {
         );
         render();
         const res = await performSelfUpdate();
+        if (res.success && res.newVersion) {
+          state.runtimeVersion = res.newVersion;
+        }
         setStatus(res.message, res.success ? "ok" : "err");
         render();
       }
@@ -965,51 +1032,43 @@ export async function startInteractiveDashboard(): Promise<void> {
   };
 
   /**
-   * Renders the First-Time Setup modal directly inside the interactive TUI
-   * (supports Mouse Click, Up/Down Arrows + Enter, and 1 / 2 Number Shortcuts).
+   * Renders the First-Time Setup screen using the full 6-line MSSH emblem and atomic zero-flicker output.
    */
-  const renderOnboardingScreen = (cols: number, rows: number): void => {
+  const renderOnboardingScreen = (termCols: number, termRows: number): void => {
     const cfg = getConfig();
     const isTr = cfg.lang === "tr";
+    const allHosts = loadAllHosts();
+    const keys = discoverSshKeys();
+    const cols = Math.max(60, termCols - 1);
     hitboxes.clear();
 
     const lines: string[] = [];
-    const pushLine = (text = "") => {
+    const pushLine = (text = ""): number => {
       lines.push(text);
-      return lines.length; // 1-based row number
+      return lines.length;
     };
 
-    pushLine("");
+    const bannerLines = renderBannerLines({
+      version: state.runtimeVersion,
+      lang: cfg.lang,
+      sshVersion,
+      hostsCount: allHosts.length,
+      keysCount: keys.length,
+      handoffMode: cfg.handoffMode
+    });
+    for (const bLine of bannerLines) {
+      pushLine(bLine);
+    }
+
+    pushLine(" " + horizontalLine(cols - 2, "="));
     pushLine(
-      `  ${theme.accentBold("███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗")}   ${theme.white(
-        `MSSH v${MSSH_VERSION}`
-      )} ${theme.muted("-")} ${theme.secondary(isTr ? "ILK KURULUM" : "FIRST-TIME SETUP")}`
-    );
-    pushLine(
-      `  ${theme.accent("████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║")}   ${theme.muted(
+      ` ${theme.accentBold(
         isTr
-          ? "Dil otomatik algilandi: TURKCE (Ayarlardan degistirilebilir)"
-          : "Language auto-detected: ENGLISH (Can be changed in Settings)"
+          ? "ILK KURULUM: Onceki SSH baglantilarinizi ve yerel agi taramak ister misiniz?"
+          : "FIRST SETUP: Would you like to scan and import your previous SSH connections?"
       )}`
     );
-    pushLine(`  ${theme.secondary("╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝")}`);
-    pushLine("  " + horizontalLine(cols - 4, "="));
-    pushLine("");
-    pushLine(
-      `  ${theme.accentBold(
-        isTr
-          ? "Bilgisayarinizdaki onceki SSH baglantilarini ve yerel agi taramak ister misiniz?"
-          : "Would you like to scan and import your previous SSH connections?"
-      )}`
-    );
-    pushLine(
-      `  ${theme.muted(
-        isTr
-          ? "(Fare ile tiklayabilir, Yukari/Asagi ok + Enter basabilir veya 1 - 3 rakamlarini kullanabilirsiniz)"
-          : "(Click with mouse, use Up/Down arrows + Enter, or press 1 - 3 number keys)"
-      )}`
-    );
-    pushLine("");
+    pushLine(" " + horizontalLine(cols - 2, "-"));
 
     const options = [
       {
@@ -1046,7 +1105,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         title: isTr ? "Atla ve Dogrudan Ana Menuye Gec" : "Skip and Open Main Menu",
         desc: isTr
           ? "Daha sonra Tarama sekmesinden istediginiz zaman tarama yapabilirsiniz"
-          : "You can always scan later from the Scan & Import tab",
+          : "You can always scan later from the Scan & Sync tab",
         action: () => {
           updateConfig({ firstRunCompleted: true });
           state.showOnboarding = false;
@@ -1060,8 +1119,8 @@ export async function startInteractiveDashboard(): Promise<void> {
       const prefix = selected ? " > " : "   ";
       const rowText = `${prefix}[${opt.num}] ${opt.title}`;
       const rendered = selected
-        ? "  " + theme.selectedRow(padRightVisible(rowText, cols - 6))
-        : `  ${prefix}${theme.accentBold(`[${opt.num}]`)} ${theme.white(opt.title)}`;
+        ? " " + theme.selectedRow(padRightVisible(rowText, cols - 4))
+        : ` ${prefix}${theme.accentBold(`[${opt.num}]`)} ${theme.white(opt.title)}`;
 
       const rowNum = pushLine(rendered);
       hitboxes.registerFullRow(`onboard-${idx}`, rowNum, cols, () => {
@@ -1069,39 +1128,40 @@ export async function startInteractiveDashboard(): Promise<void> {
         void opt.action();
       });
 
-      const descRow = pushLine(`          ${theme.muted(opt.desc)}`);
+      const descRow = pushLine(`         ${theme.muted(opt.desc)}`);
       hitboxes.registerFullRow(`onboard-desc-${idx}`, descRow, cols, () => {
         state.onboardingCursor = idx;
         void opt.action();
       });
-      pushLine("");
     });
 
-    while (lines.length < rows - 2) {
+    while (lines.length < termRows - 2) {
       pushLine("");
     }
-    pushLine("  " + horizontalLine(cols - 4, "-"));
+    pushLine(" " + horizontalLine(cols - 2, "="));
     pushLine(
-      `  ${theme.accentBold("KISAYOL / KEYS:")} ${theme.muted(
+      ` ${theme.accentBold("ERISIM:")} ${theme.muted(
         isTr
           ? "[Fare Tiklama]  [Yukari/Asagi Ok + Enter]  [1, 2, 3 Rakamlari]  [Q: Cikis]"
           : "[Mouse Click]  [Up/Down Arrow + Enter]  [1, 2, 3 Number Keys]  [Q: Quit]"
       )}`
     );
 
-    process.stdout.write("\x1b[H\x1b[2J" + lines.join("\n"));
+    renderFrameAtomic(lines, termCols, termRows);
   };
 
   /**
-   * Main Screen Renderer: registers mouse hitboxes for every tab, every list row, and every bottom action button.
+   * Main Zero-Flicker, Zero-Scroll Frame Renderer.
+   * Always pins the full 6-line MSSH ASCII logo at Rows 1..6 and dynamically sizes the list area.
    */
   const render = (): void => {
     if (inExternalProcess) return;
-    const cols = Math.max(78, process.stdout.columns || 96);
-    const rows = Math.max(22, process.stdout.rows || 28);
+    const termCols = Math.max(60, process.stdout.columns || 90);
+    const termRows = Math.max(20, process.stdout.rows || 25);
+    const cols = termCols - 1;
 
     if (state.showOnboarding) {
-      renderOnboardingScreen(cols, rows);
+      renderOnboardingScreen(termCols, termRows);
       return;
     }
 
@@ -1121,43 +1181,23 @@ export async function startInteractiveDashboard(): Promise<void> {
     const lines: string[] = [];
     const pushLine = (text = ""): number => {
       lines.push(text);
-      return lines.length; // 1-based terminal row
+      return lines.length;
     };
 
-    // 1. Clean, Concise Header (3 lines)
-    const modeLabel =
-      cfg.handoffMode === "inline"
-        ? isTr
-          ? "Mevcut Terminal"
-          : "Current Terminal"
-        : isTr
-        ? "Yeni Pencere"
-        : "New Window";
-    pushLine(
-      `  ${theme.accentBold("███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗")}  ${theme.white(
-        `MSSH v${MSSH_VERSION}`
-      )} ${theme.muted("|")} ${theme.secondary(
-        isTr ? "SSH BAGLANTI MENUSU" : "SSH CONNECTION MENU"
-      )}`
-    );
-    pushLine(
-      `  ${theme.accent("██╔████╔██║ ███████╗ ███████╗ ███████║")}  ${theme.muted(
-        isTr ? "Kayitli:" : "Saved:"
-      )} ${theme.white(String(allHosts.length))} ${isTr ? "Sunucu" : "Hosts"}, ${theme.white(
-        String(keys.length)
-      )} ${isTr ? "Anahtar" : "Keys"} ${theme.muted("|")} ${theme.muted(
-        isTr ? "Mod:" : "Mode:"
-      )} ${theme.accent(modeLabel)}`
-    );
-    pushLine(
-      `  ${theme.secondary("╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝")}  ${theme.muted(
-        isTr
-          ? "Erisim: [Fare ile Tikla]  [Yukari/Asagi/Sol/Sag Ok + Enter]  [1-9 Rakam Kısayollari]"
-          : "Access: [Mouse Click]  [Up/Down/Left/Right Arrows + Enter]  [1-9 Number Shortcuts]"
-      )}`
-    );
+    // 1. Full 6-Line MSSH ASCII Emblem Pinned at Rows 1..6
+    const bannerLines = renderBannerLines({
+      version: state.runtimeVersion,
+      lang: cfg.lang,
+      sshVersion,
+      hostsCount: allHosts.length,
+      keysCount: keys.length,
+      handoffMode: cfg.handoffMode
+    });
+    for (const bLine of bannerLines) {
+      pushLine(bLine);
+    }
 
-    // 2. Clickable & Arrow-Navigable Top Tabs Bar
+    // 2. Clickable & Arrow-Navigable Top Tabs Bar (Row 7 & 8)
     const tabDefs: Array<{ id: ScreenTab; label: string }> = [
       { id: "hosts", label: isTr ? "Sunucular" : "Servers" },
       { id: "form", label: isTr ? "+ Sunucu Ekle" : "+ Add Server" },
@@ -1166,8 +1206,8 @@ export async function startInteractiveDashboard(): Promise<void> {
       { id: "settings", label: isTr ? "Ayarlar & Guncelle" : "Settings & Update" }
     ];
 
-    let tabLine = "  ";
-    let currentCol = 3;
+    let tabLine = " ";
+    let currentCol = 2;
     const tabSpans: Array<{ id: ScreenTab; colStart: number; colEnd: number }> = [];
 
     for (const tb of tabDefs) {
@@ -1180,17 +1220,16 @@ export async function startInteractiveDashboard(): Promise<void> {
         colStart: currentCol,
         colEnd: currentCol + spanWidth - 1
       });
-      tabLine += styled + "  ";
-      currentCol += spanWidth + 2;
+      tabLine += styled + " ";
+      currentCol += spanWidth + 1;
     }
 
-    // Add clickable [X Cikis / Quit] button on the right of the tab bar
     const quitPlain = isTr ? " [Q: Cikis] " : " [Q: Quit] ";
     const quitColStart = currentCol;
     const quitColEnd = currentCol + quitPlain.length;
     tabLine += theme.danger(quitPlain);
 
-    pushLine("  " + horizontalLine(cols - 4, "="));
+    pushLine(" " + horizontalLine(cols - 2, "="));
     const tabRowNum = pushLine(tabLine);
 
     for (const sp of tabSpans) {
@@ -1216,29 +1255,30 @@ export async function startInteractiveDashboard(): Promise<void> {
       onClick: () => cleanupAndExit(0)
     });
 
-    pushLine("  " + horizontalLine(cols - 4, "-"));
-
-    // 3. Optional Sub-header (Search / Group Filter on Hosts Tab, or Title on other tabs)
+    // 3. Compact Sub-Header Row (Row 9)
     if (state.tab === "hosts") {
       const grpText = `[Grup: ${state.selectedGroup}]`;
       const searchText = state.searchActive
         ? `[Ara: ${state.searchQuery}_]`
         : state.searchQuery
-        ? `[Filtre: "${state.searchQuery}" (Temizle: ESC)]`
+        ? `[Filtre: "${state.searchQuery}" (ESC)]`
         : isTr
         ? "[/: Hizli Ara]"
         : "[/: Quick Search]";
+      const navHint = isTr
+        ? "Tikla | Ok+Enter | 1-9"
+        : "Click | Arrows+Enter | 1-9";
 
       const subRow = pushLine(
-        `  ${theme.accentBold(grpText)}   ${
+        ` ${theme.accentBold(grpText)}  ${
           state.searchActive ? theme.highlight(searchText) : theme.muted(searchText)
-        }`
+        }   ${theme.muted(navHint)}`
       );
       hitboxes.register({
         id: "filter-group",
         row: subRow,
-        colStart: 3,
-        colEnd: 3 + grpText.length + 2,
+        colStart: 2,
+        colEnd: 2 + grpText.length + 1,
         onClick: () => {
           const all = loadAllHosts();
           const groups = Array.from(
@@ -1253,8 +1293,8 @@ export async function startInteractiveDashboard(): Promise<void> {
       hitboxes.register({
         id: "filter-search",
         row: subRow,
-        colStart: 6 + grpText.length,
-        colEnd: cols - 2,
+        colStart: 5 + grpText.length,
+        colEnd: 5 + grpText.length + searchText.length + 2,
         onClick: () => {
           state.searchActive = !state.searchActive;
           render();
@@ -1263,42 +1303,44 @@ export async function startInteractiveDashboard(): Promise<void> {
     } else if (state.tab === "form") {
       const title = state.form.editingOriginalAlias
         ? isTr
-          ? `SUNUCU DUZENLE: ${state.form.editingOriginalAlias} (Alana tiklayin veya 1-9 basin)`
-          : `EDIT SERVER: ${state.form.editingOriginalAlias} (Click field or press 1-9)`
+          ? `SUNUCU DUZENLE: ${state.form.editingOriginalAlias} (Tikla, Ok+Enter veya 1-9)`
+          : `EDIT SERVER: ${state.form.editingOriginalAlias} (Click, Arrows+Enter, or 1-9)`
         : isTr
-        ? "YENI SUNUCU EKLE (Alana tiklayin, Ok ile gelip Enter basin veya 1-9 tuslayin)"
-        : "ADD NEW SERVER (Click field, use Arrows + Enter, or press 1-9)";
-      pushLine(`  ${theme.accentBold(title)}`);
+        ? "YENI SUNUCU EKLE (Tikla, Ok+Enter veya 1-9 ile sec)"
+        : "ADD NEW SERVER (Click, Arrows+Enter, or press 1-9)";
+      pushLine(` ${theme.accentBold(title)}`);
     } else if (state.tab === "scan") {
       pushLine(
-        `  ${theme.accentBold(
+        ` ${theme.accentBold(
           isTr
-            ? "OTOMATIK SSH TARAMA VE SENKRONIZASYON (Tiklayin, Ok+Enter veya 1-5 basin)"
-            : "AUTOMATIC SSH DISCOVERY & SYNC (Click, Arrows+Enter, or press 1-5)"
+            ? "OTOMATIK SSH TARAMA VE SENKRONIZASYON (Tikla, Ok+Enter veya 1-6)"
+            : "AUTOMATIC SSH DISCOVERY & SYNC (Click, Arrows+Enter, or 1-6)"
         )}`
       );
     } else if (state.tab === "keys") {
       pushLine(
-        `  ${theme.accentBold(
+        ` ${theme.accentBold(
           isTr
-            ? "SSH ANAHTAR YONETIMI VE IZIN ONARIMI (Tiklayin, Ok+Enter veya 1-9 basin)"
-            : "SSH KEY MANAGER & PERMISSION REPAIR (Click, Arrows+Enter, or press 1-9)"
+            ? "SSH ANAHTAR YONETIMI VE IZIN ONARIMI (Tikla, Ok+Enter veya 1-9)"
+            : "SSH KEY MANAGER & PERMISSION REPAIR (Click, Arrows+Enter, or 1-9)"
         )}`
       );
     } else {
       pushLine(
-        `  ${theme.accentBold(
+        ` ${theme.accentBold(
           isTr
-            ? "MSSH AYARLARI VE GITHUB GUNCELLEME (Tiklayin, Ok+Enter veya 1-6 basin)"
-            : "MSSH SETTINGS & GITHUB SELF-UPDATE (Click, Arrows+Enter, or press 1-6)"
+            ? "MSSH AYARLARI VE GITHUB GUNCELLEME (Tikla, Ok+Enter veya 1-6)"
+            : "MSSH SETTINGS & GITHUB SELF-UPDATE (Click, Arrows+Enter, or 1-6)"
         )}`
       );
     }
 
-    pushLine("  " + horizontalLine(cols - 4, "-"));
+    pushLine(" " + horizontalLine(cols - 2, "-"));
 
     // 4. Main Interactive Numbered List Area
-    const maxListRows = Math.max(8, rows - 14);
+    // Reserve exactly 4 footer lines at the bottom so lines.length NEVER exceeds termRows
+    const footerLinesCount = 4;
+    const maxListRows = Math.max(4, termRows - lines.length - footerLinesCount);
     const startIdx = Math.max(
       0,
       Math.min(cursor - Math.floor(maxListRows / 2), currentItems.length - maxListRows)
@@ -1311,10 +1353,10 @@ export async function startInteractiveDashboard(): Promise<void> {
       const numTag = `[${item.num}]`.padEnd(4, " ");
       const pointer = isSelected ? " > " : "   ";
       const rightPart = item.rightText ? `  ${item.rightText}` : "";
-      const innerWidth = cols - 6;
+      const innerWidth = cols - 4;
 
       const plainLeft = `${pointer}${numTag} ${stripAnsi(item.label)}`;
-      const availForLeft = Math.max(20, innerWidth - stripAnsi(rightPart).length - 2);
+      const availForLeft = Math.max(18, innerWidth - stripAnsi(rightPart).length - 2);
       const clippedLeft = truncateVisible(plainLeft, availForLeft);
 
       let renderedLine: string;
@@ -1322,16 +1364,16 @@ export async function startInteractiveDashboard(): Promise<void> {
         const padded =
           clippedLeft.padEnd(availForLeft, " ") +
           (rightPart ? ` ${stripAnsi(rightPart)}` : "");
-        renderedLine = "  " + theme.selectedRow(padRightVisible(padded, innerWidth));
+        renderedLine = " " + theme.selectedRow(padRightVisible(padded, innerWidth));
       } else {
         const coloredNum = item.isAction
           ? theme.highlight(numTag)
           : theme.accentBold(numTag);
         const coloredLabel = item.isAction ? theme.accent(item.label) : theme.white(item.label);
-        const leftColored = `  ${pointer}${coloredNum} ${coloredLabel}`;
+        const leftColored = ` ${pointer}${coloredNum} ${coloredLabel}`;
         const padCount = Math.max(
           1,
-          innerWidth - stripAnsi(leftColored).length - stripAnsi(rightPart).length + 2
+          innerWidth - stripAnsi(leftColored).length - stripAnsi(rightPart).length + 1
         );
         renderedLine = `${leftColored}${" ".repeat(padCount)}${theme.muted(rightPart)}`;
       }
@@ -1340,8 +1382,6 @@ export async function startInteractiveDashboard(): Promise<void> {
       hitboxes.registerFullRow(`item-${actualIdx}`, rNum, cols, (isDouble) => {
         const alreadySelected = state.cursorByTab[state.tab] === actualIdx;
         state.cursorByTab[state.tab] = actualIdx;
-        // On hosts list: clicking an already selected server (or double clicking) connects immediately;
-        // on action buttons, settings, form fields, and scan items: single click activates immediately!
         if (state.tab !== "hosts" || item.isAction || alreadySelected || isDouble) {
           void item.onActivate();
         } else {
@@ -1350,29 +1390,18 @@ export async function startInteractiveDashboard(): Promise<void> {
       });
     });
 
-    while (lines.length < rows - 5) {
+    while (lines.length < termRows - footerLinesCount) {
       pushLine("");
     }
 
-    // 5. Context Info & Clickable Quick Action Buttons Bar
-    pushLine("  " + horizontalLine(cols - 4, "-"));
+    // 5. Footer Area (Strictly 4 lines: divider, buttons, divider, status)
+    pushLine(" " + horizontalLine(cols - 2, "-"));
 
     if (state.tab === "hosts") {
-      const selHost = getSelectedHost();
-      const cmdPreview = selHost
-        ? `${isTr ? "Secili Komut:" : "Command:"} ${theme.success(
-            formatSshCommandForDisplay(selHost)
-          )}`
-        : isTr
-        ? "Ipucu: Sunucu eklemek icin [+ Sunucu Ekle] sekmesine tiklayin veya [1] tusuna basin."
-        : "Tip: Click [+ Add Server] or press [1] to add your first SSH server.";
-      pushLine(`  ${truncateVisible(cmdPreview, cols - 4)}`);
-
-      // Clickable Bottom Action Bar for Hosts
       const actions: Array<{ id: string; label: string; run: () => void | Promise<void> }> = [
         {
           id: "act-connect",
-          label: isTr ? " [ Baglan (Enter) ] " : " [ Connect (Enter) ] ",
+          label: isTr ? " [Baglan:Enter] " : " [Connect:Enter] ",
           run: async () => {
             const h = getSelectedHost();
             if (h) await connectToHost(h);
@@ -1380,35 +1409,62 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "act-win",
-          label: isTr ? " [ Yeni Pencere (W) ] " : " [ New Window (W) ] ",
+          label: isTr ? " [Pencere:W] " : " [Window:W] ",
           run: async () => {
             const h = getSelectedHost();
             if (h) await connectToHost(h, "window");
           }
         },
         {
-          id: "act-add",
-          label: isTr ? " [ + Ekle (A) ] " : " [ + Add (A) ] ",
-          run: () => openAddForm()
+          id: "act-sftp",
+          label: " [SFTP:F] ",
+          run: async () => {
+            const h = getSelectedHost();
+            if (h) await openSftpToHost(h);
+          }
+        },
+        {
+          id: "act-pin",
+          label: isTr ? " [Sabitle:S] " : " [Pin:S] ",
+          run: () => {
+            const h = getSelectedHost();
+            if (!h) return;
+            const pinned = togglePinHost(h.alias);
+            setStatus(
+              isTr
+                ? `${h.alias} ${pinned ? "listenin en ustune sabitlendi [*]" : "sabitlemesi kaldirildi"}`
+                : `${h.alias} ${pinned ? "pinned to top [*]" : "unpinned"}`,
+              "ok"
+            );
+            render();
+          }
+        },
+        {
+          id: "act-clone",
+          label: isTr ? " [Kopyala:C] " : " [Clone:C] ",
+          run: () => {
+            const h = getSelectedHost();
+            if (h) openAddForm(h, true);
+          }
         },
         {
           id: "act-edit",
-          label: isTr ? " [ Duzenle (E) ] " : " [ Edit (E) ] ",
+          label: isTr ? " [Duzenle:E] " : " [Edit:E] ",
           run: () => {
             const h = getSelectedHost();
-            if (h) openAddForm(h);
+            if (h) openAddForm(h, false);
           }
         },
         {
           id: "act-test",
-          label: isTr ? " [ Test (T) ] " : " [ Test (T) ] ",
+          label: " [Test:T] ",
           run: async () => {
             await triggerHostTest();
           }
         },
         {
           id: "act-del",
-          label: isTr ? " [ Sil (D) ] " : " [ Delete (D) ] ",
+          label: isTr ? " [Sil:D] " : " [Del:D] ",
           run: () => {
             const h = getSelectedHost();
             if (!h) return;
@@ -1423,8 +1479,8 @@ export async function startInteractiveDashboard(): Promise<void> {
         }
       ];
 
-      let btnLine = "  ";
-      let bCol = 3;
+      let btnLine = " ";
+      let bCol = 2;
       const btnSpans: Array<{
         id: string;
         colStart: number;
@@ -1434,7 +1490,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       for (const act of actions) {
         const w = act.label.length;
-        if (bCol + w > cols - 2) break;
+        if (bCol + w > cols - 1) break;
         btnSpans.push({ id: act.id, colStart: bCol, colEnd: bCol + w - 1, run: act.run });
         btnLine += theme.inactiveTab(act.label.trim()) + " ";
         bCol += w + 1;
@@ -1451,22 +1507,15 @@ export async function startInteractiveDashboard(): Promise<void> {
         });
       }
     } else {
-      pushLine(
-        `  ${theme.muted(
-          isTr
-            ? "Ipucu: Satirlara fareyle tiklayabilir, Yukari/Asagi ok + Enter kullanabilir veya satir numarasina (1-9) basabilirsiniz."
-            : "Tip: Click any row with the mouse, use Up/Down arrows + Enter, or press the row number (1-9)."
-        )}`
-      );
       const backLabel = isTr
         ? " [ <- Sunucu Listesine Don (ESC) ] "
         : " [ <- Back to Server List (ESC) ] ";
-      const backRow = pushLine(`  ${theme.inactiveTab(backLabel.trim())}`);
+      const backRow = pushLine(` ${theme.inactiveTab(backLabel.trim())}`);
       hitboxes.register({
         id: "btn-back-hosts",
         row: backRow,
-        colStart: 3,
-        colEnd: 3 + backLabel.length,
+        colStart: 2,
+        colEnd: 2 + backLabel.length,
         onClick: () => {
           state.form.activeEditField = null;
           state.tab = "hosts";
@@ -1475,8 +1524,7 @@ export async function startInteractiveDashboard(): Promise<void> {
       });
     }
 
-    // 6. Status Bar
-    pushLine("  " + horizontalLine(cols - 4, "="));
+    pushLine(" " + horizontalLine(cols - 2, "="));
     const badge =
       state.statusType === "ok"
         ? theme.okTag()
@@ -1485,20 +1533,19 @@ export async function startInteractiveDashboard(): Promise<void> {
         : state.statusType === "err"
         ? theme.errTag()
         : theme.infoTag();
-    pushLine(`  ${badge} ${truncateVisible(state.statusMessage, cols - 12)}`);
+    pushLine(` ${badge} ${truncateVisible(state.statusMessage, cols - 10)}`);
 
-    process.stdout.write("\x1b[H\x1b[2J" + lines.join("\n"));
+    renderFrameAtomic(lines, termCols, termRows);
   };
 
-  /**
-   * Handles active text editing inside the In-TUI Add/Edit Host Form.
-   */
   const handleFormFieldEditInput = (ev: ParsedInputEvent): boolean => {
     const fIdx = state.form.activeEditField;
     if (fIdx === null || state.tab !== "form") return false;
     if (ev.type !== "key") return false;
 
-    const getFieldKey = (idx: number): "alias" | "hostname" | "user" | "port" | "proxyOrForwards" | null => {
+    const getFieldKey = (
+      idx: number
+    ): "alias" | "hostname" | "user" | "port" | "proxyOrForwards" | null => {
       if (idx === 0) return "alias";
       if (idx === 1) return "hostname";
       if (idx === 2) return "user";
@@ -1539,7 +1586,6 @@ export async function startInteractiveDashboard(): Promise<void> {
     return true;
   };
 
-  // Start TUI with Mouse & Keyboard Tracking
   enableMouseAndAltScreen();
   process.stdin.setRawMode(true);
   process.stdin.resume();
@@ -1555,13 +1601,11 @@ export async function startInteractiveDashboard(): Promise<void> {
     const events = parseTerminalInputChunk(chunk);
 
     for (const ev of events) {
-      // 1. Global Ctrl+C
       if (ev.type === "key" && ev.name === "ctrl-c") {
         cleanupAndExit(0);
         return;
       }
 
-      // 2. Mouse Click -> Dispatch to Hitbox Registry
       if (ev.type === "mouse-click") {
         if (state.form.activeEditField !== null) {
           state.form.activeEditField = null;
@@ -1570,7 +1614,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 3. Mouse Wheel -> Smooth Scroll Selection Up/Down
       if (ev.type === "mouse-wheel") {
         if (state.showOnboarding) {
           state.onboardingCursor =
@@ -1591,7 +1634,6 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       if (ev.type !== "key") continue;
 
-      // 4. First-Run Onboarding Screen Input (Arrows + Enter + 1/2/3)
       if (state.showOnboarding) {
         if (ev.name === "up" || (ev.name === "char" && ev.char === "k")) {
           state.onboardingCursor = Math.max(0, state.onboardingCursor - 1);
@@ -1640,12 +1682,10 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 5. Active Form Text Input
       if (handleFormFieldEditInput(ev)) {
         continue;
       }
 
-      // 6. Active Search Bar Input on Hosts Tab
       if (state.searchActive) {
         if (ev.name === "escape" || ev.name === "enter") {
           if (ev.name === "escape") state.searchQuery = "";
@@ -1669,7 +1709,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 7. Top Tab Navigation: Left / Right Arrows, Tab / Shift+Tab, F1-F5
       const tabOrder: ScreenTab[] = ["hosts", "form", "scan", "keys", "settings"];
       if (ev.name === "right" || ev.name === "tab") {
         const nextIdx = (tabOrder.indexOf(state.tab) + 1) % tabOrder.length;
@@ -1708,7 +1747,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 8. Up / Down Arrow Navigation across ALL items on the active screen
       if (ev.name === "up" || (ev.name === "char" && ev.char === "k")) {
         state.cursorByTab[state.tab] = Math.max(0, (state.cursorByTab[state.tab] || 0) - 1);
         render();
@@ -1733,7 +1771,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 9. Enter or Space -> Activate currently highlighted row
       if (ev.name === "enter" || ev.name === "space") {
         const activeItem = currentItems[state.cursorByTab[state.tab] || 0];
         if (activeItem) {
@@ -1742,26 +1779,17 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // 10. Number Shortcuts 1..9 -> Directly select & activate item [1]..[9] on any screen!
       if (ev.name === "char" && ev.char && /^[1-9]$/.test(ev.char)) {
         const targetNum = Number(ev.char);
         const idx = currentItems.findIndex((it) => it.num === targetNum);
         if (idx !== -1) {
           const item = currentItems[idx];
-          const wasAlreadySelected = state.cursorByTab[state.tab] === idx;
           state.cursorByTab[state.tab] = idx;
-          // For action rows, form fields, scan items, keys, and settings: run immediately on pressing 1..9.
-          // For host rows: pressing its number selects it (or connects immediately if already selected / only 1 keypress desired).
-          if (state.tab !== "hosts" || item.isAction || wasAlreadySelected) {
-            await item.onActivate();
-          } else {
-            await item.onActivate();
-          }
+          await item.onActivate();
         }
         continue;
       }
 
-      // 11. Escape / Q
       if (ev.name === "escape") {
         if (state.searchQuery) {
           state.searchQuery = "";
@@ -1788,7 +1816,6 @@ export async function startInteractiveDashboard(): Promise<void> {
         return;
       }
 
-      // 12. Quick Letter Shortcuts on Hosts Tab
       if (state.tab === "hosts" && ev.name === "char" && ev.char) {
         const ch = ev.char.toLowerCase();
         if (ch === "/") {
@@ -1802,7 +1829,31 @@ export async function startInteractiveDashboard(): Promise<void> {
         }
         if (ch === "e") {
           const h = getSelectedHost();
-          if (h) openAddForm(h);
+          if (h) openAddForm(h, false);
+          continue;
+        }
+        if (ch === "c") {
+          const h = getSelectedHost();
+          if (h) openAddForm(h, true);
+          continue;
+        }
+        if (ch === "s") {
+          const h = getSelectedHost();
+          if (h) {
+            const pinned = togglePinHost(h.alias);
+            setStatus(
+              getConfig().lang === "tr"
+                ? `${h.alias} ${pinned ? "listenin en ustune sabitlendi [*]" : "sabitlemesi kaldirildi"}`
+                : `${h.alias} ${pinned ? "pinned to top [*]" : "unpinned"}`,
+              "ok"
+            );
+            render();
+          }
+          continue;
+        }
+        if (ch === "f") {
+          const h = getSelectedHost();
+          if (h) await openSftpToHost(h);
           continue;
         }
         if (ch === "w") {

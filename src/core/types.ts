@@ -25,6 +25,7 @@ export interface HostProfile {
   group: string;
   tags: string[];
   description?: string;
+  pinned?: boolean;
   allowMcpExec?: boolean;
   createdAt: string;
   updatedAt: string;
