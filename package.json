@@ -1,0 +1,57 @@
+{
+  "name": "mssh",
+  "version": "1.0.0",
+  "description": "Zero-residency cross-platform SSH connection orchestrator, interactive TUI, SSH key manager, and Model Context Protocol (MCP) server.",
+  "homepage": "https://github.com/djtvyutube/Mssh",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/djtvyutube/Mssh.git"
+  },
+  "bugs": {
+    "url": "https://github.com/djtvyutube/Mssh/issues"
+  },
+  "license": "GPL-3.0-only",
+  "author": "djtvyutube",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mssh": "./bin/mssh.js"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "install.ps1",
+    "install.cmd",
+    "install.sh",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "start": "node ./bin/mssh.js",
+    "test": "npm run build && node --test ./dist/tests/*.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "ssh",
+    "mssh",
+    "cli",
+    "tui",
+    "mcp",
+    "model-context-protocol",
+    "openssh",
+    "ssh-key",
+    "ssh-config",
+    "server-manager",
+    "windows",
+    "linux"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

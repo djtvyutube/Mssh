@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+# MSSH Zero-Residency POSIX Wrapper (Linux / macOS / WSL / Git Bash)
+set -e
+
+SOURCE="$0"
+while [ -h "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in
+    /*) ;;
+    *) SOURCE="$DIR/$SOURCE" ;;
+  esac
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+ROOT_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
+
+HANDOFF_DIR="${TMPDIR:-/tmp}"
+HANDOFF_FILE="${HANDOFF_DIR}/mssh-handoff-$$.sh"
+rm -f "$HANDOFF_FILE" 2>/dev/null || true
+
+export MSSH_HANDOFF_FILE="$HANDOFF_FILE"
+export MSSH_HANDOFF_FORMAT="posix"
+
+set +e
+node "$ROOT_DIR/dist/cli.js" "$@"
+EXIT_CODE=$?
+set -e
+
+if [ -f "$HANDOFF_FILE" ]; then
+  SSH_EXEC_CMD="$(cat "$HANDOFF_FILE")"
+  rm -f "$HANDOFF_FILE" 2>/dev/null || true
+  unset MSSH_HANDOFF_FILE
+  unset MSSH_HANDOFF_FORMAT
+  if [ -n "$SSH_EXEC_CMD" ]; then
+    eval "exec $SSH_EXEC_CMD"
+  fi
+fi
+
+exit $EXIT_CODE

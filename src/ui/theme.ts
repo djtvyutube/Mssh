@@ -1,0 +1,65 @@
+/**
+ * MSSH Utilitarian Terminal Theme Engine
+ * Strictly zero emojis. Uses pure ANSI color escapes and ASCII / CP437 box drawing.
+ */
+
+const isNoColor = Boolean(process.env.NO_COLOR) || process.env.TERM === "dumb";
+
+function wrap(code: string, resetCode: string, text: string): string {
+  if (isNoColor) return text;
+  return `\x1b[${code}m${text}\x1b[${resetCode}m`;
+}
+
+export const theme = {
+  bold: (s: string) => wrap("1", "22", s),
+  dim: (s: string) => wrap("2", "22", s),
+  inverse: (s: string) => wrap("7", "27", s),
+
+  // Utilitarian Cyber/Systems Palette (Cyan / Amber / Green / Red / Slate)
+  accent: (s: string) => wrap("38;5;45", "39", s),       // High-contrast Cyan
+  accentBold: (s: string) => wrap("1;38;5;45", "22;39", s),
+  secondary: (s: string) => wrap("38;5;39", "39", s),    // Steel Blue
+  highlight: (s: string) => wrap("1;38;5;214", "22;39", s), // Industrial Amber
+  success: (s: string) => wrap("1;38;5;46", "22;39", s), // Terminal Green
+  warning: (s: string) => wrap("1;38;5;214", "22;39", s),// Amber
+  danger: (s: string) => wrap("1;38;5;196", "22;39", s), // Crimson Red
+  muted: (s: string) => wrap("38;5;244", "39", s),       // Neutral Gray
+  border: (s: string) => wrap("38;5;240", "39", s),      // Dark Frame Gray
+  white: (s: string) => wrap("1;37", "22;39", s),
+
+  // Selected row background in TUI
+  selectedRow: (s: string) =>
+    isNoColor ? `> ${s}` : `\x1b[48;5;24;38;5;255;1m${s}\x1b[0m`,
+  activeTab: (s: string) =>
+    isNoColor ? `[${s}]` : `\x1b[48;5;45;38;5;16;1m ${s} \x1b[0m`,
+  inactiveTab: (s: string) =>
+    isNoColor ? ` ${s} ` : `\x1b[48;5;236;38;5;250m ${s} \x1b[0m`,
+
+  // Deterministic ASCII Status Badges (Strictly no emojis)
+  okTag: () => (isNoColor ? "[OK]" : "\x1b[1;38;5;46m[OK]\x1b[0m"),
+  errTag: () => (isNoColor ? "[ERR]" : "\x1b[1;38;5;196m[ERR]\x1b[0m"),
+  warnTag: () => (isNoColor ? "[WARN]" : "\x1b[1;38;5;214m[WARN]\x1b[0m"),
+  infoTag: () => (isNoColor ? "[INFO]" : "\x1b[1;38;5;45m[INFO]\x1b[0m"),
+  execTag: () => (isNoColor ? "[EXEC]" : "\x1b[1;38;5;45m[EXEC]\x1b[0m")
+};
+
+export function stripAnsi(input: string): string {
+  return input.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+export function padRightVisible(input: string, width: number): string {
+  const visibleLen = stripAnsi(input).length;
+  if (visibleLen >= width) return input;
+  return input + " ".repeat(width - visibleLen);
+}
+
+export function truncateVisible(input: string, maxLen: number): string {
+  const plain = stripAnsi(input);
+  if (plain.length <= maxLen) return plain;
+  if (maxLen <= 3) return plain.slice(0, maxLen);
+  return plain.slice(0, maxLen - 3) + "...";
+}
+
+export function horizontalLine(width: number, char = "-"): string {
+  return theme.border(char.repeat(Math.max(1, width)));
+}
