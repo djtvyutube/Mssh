@@ -144,7 +144,7 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
 }
 
 const KEY_TOKEN_REGEX =
-  /\x1b\[M[\s\S]{3}|\x1b\[(?:[ABCDZHF]|11~|12~|13~|14~|15~|1~|3~|4~|5~|6~|\[\w)|\x1bO[ABCDPQRSFH]|\x1b\[[0-9;?]*[A-Za-z~]|\r\n|\r|\n|\t|\u0003|\u0015|\u0017|\u007f|\b|\u001b|[\s\S]/gu;
+  /\x1b\[M[\s\S]{3}|\x1b\[(?:[ABCDZHF]|11~|12~|13~|14~|15~|1~|3~|4~|5~|6~|\[\w)|\x1bO[ABCDPQRSFH]|\x1b\[[0-9;?]*[A-Za-z~]|\r\n|\r|\n|\t|\u0003|\u0015|\u0017|\u007f|\x08|\u001b|[\s\S]/gu;
 
 function parseKeySegment(seg: string): ParsedInputEvent[] {
   if (!seg) return [];

@@ -297,6 +297,19 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     const lastEv = pastedEvents[pastedEvents.length - 1];
     assert.equal(lastEv.type === "key" && lastEv.name, "enter");
 
+    // Verify single-character keystrokes (letters, digits, backspace \x08 and \x7f)
+    for (const ch of ["a", "Z", "1", "9", "-", ".", "@"]) {
+      const single = parseTerminalInputChunk(Buffer.from(ch, "utf8"));
+      assert.equal(single.length, 1);
+      assert.equal(single[0].type === "key" && single[0].char, ch);
+    }
+    const bs1 = parseTerminalInputChunk(Buffer.from("\x08", "utf8"));
+    assert.equal(bs1.length, 1);
+    assert.equal(bs1[0].type === "key" && bs1[0].name, "backspace");
+    const bs2 = parseTerminalInputChunk(Buffer.from("\x7f", "utf8"));
+    assert.equal(bs2.length, 1);
+    assert.equal(bs2[0].type === "key" && bs2[0].name, "backspace");
+
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({
       version: "1.0.0",
