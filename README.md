@@ -1,7 +1,7 @@
 # MSSH - Cross-Platform SSH Connection Menu, Key Manager & MCP Server
 
 ```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.0 - SSH CONNECTION MENU
+  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.1 - SSH CONNECTION MENU
   ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SYSTEM    : Windows 10 / 11 / Server & All Linux Distros
   ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [READY]
   ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  SAVED     : Hosts & SSH Keys
