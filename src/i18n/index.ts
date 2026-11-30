@@ -155,7 +155,7 @@ const TR: TranslationDictionary = {
   confirmDeletePrompt: "Bu sunucuyu silmek istiyor musunuz? (e/H): ",
   cancelled: "Iptal edildi.",
 
-  firstRunHeader: "MSSH ILK KURULUM SIHIRBAZI",
+  firstRunHeader: "MSSH ILK KURULUM",
   firstRunPrompt: "Onceki SSH baglantilarinizi (gecmis, config, known_hosts) tarayip eklemek ister misiniz? (E/h): ",
   scanningPreviousConnections: "Onceki SSH baglantilari taraniyor...",
   importedPreviousConnections: "Onceki SSH baglantilari tarandi ve listeye eklendi",

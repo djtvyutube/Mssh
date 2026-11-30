@@ -671,6 +671,10 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       const keyDisplay = d.identityFile
         ? path.basename(d.identityFile)
+        : keys.length === 0
+        ? isTr
+          ? "Anahtar Yok (Enter: Uret)"
+          : "No Keys (Enter: Generate)"
         : isTr
         ? "Varsayilan / Parola"
         : "Default / Password";
@@ -678,11 +682,40 @@ export async function startInteractiveDashboard(): Promise<void> {
       items.push({
         num: 5,
         label: `${(isTr ? "SSH Anahtari (Key)" : "SSH Key").padEnd(25, " ")}: < ${keyDisplay} >`,
-        rightText: isTr ? "Enter/Sol/Sag: Sec" : "Enter/Left/Right: Cycle",
+        rightText:
+          keys.length === 0
+            ? isTr
+              ? "Enter: Anahtar Olustur"
+              : "Enter: Generate Key"
+            : isTr
+            ? "Enter/Sol/Sag: Sec"
+            : "Enter/Left/Right: Cycle",
         onActivate: () => {
+          if (keys.length === 0) {
+            try {
+              const info = generateSshKey({ name: "id_ed25519", type: "ed25519" });
+              d.identityFile = info.privateKeyPath;
+              setStatus(
+                isTr
+                  ? `Yeni SSH anahtari olusturuldu ve secildi: ${path.basename(info.privateKeyPath)}`
+                  : `Created and selected new SSH key: ${path.basename(info.privateKeyPath)}`,
+                "ok"
+              );
+            } catch (err) {
+              setStatus((err as Error).message, "err");
+            }
+            render();
+            return;
+          }
           const options = ["", ...keys.map((k) => k.privateKeyPath)];
           const curIdx = options.indexOf(d.identityFile);
-          d.identityFile = options[(curIdx + 1) % options.length];
+          const nextIdx = (curIdx + 1) % options.length;
+          d.identityFile = options[nextIdx];
+          const chosen = d.identityFile ? path.basename(d.identityFile) : (isTr ? "Varsayilan / Parola" : "Default / Password");
+          setStatus(
+            isTr ? `Secili SSH anahtari: ${chosen}` : `Selected SSH key: ${chosen}`,
+            "info"
+          );
           render();
         }
       });
@@ -1079,7 +1112,7 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     items.push({
       num: 5,
-      label: `${(isTr ? "Yapay Zeka (MCP) Uzak Komut Izni" : "AI (MCP) Remote Command Exec").padEnd(
+      label: `${(isTr ? "Uzak Komut Calistirma (MCP)" : "Remote Command Exec (MCP)").padEnd(
         34,
         " "
       )}: < ${
@@ -1096,7 +1129,7 @@ export async function startInteractiveDashboard(): Promise<void> {
             allowRemoteExec: next
           }
         });
-        setStatus(`MCP AI Remote Command Execution: ${next ? "ON" : "OFF"}`, "ok");
+        setStatus(`MCP Remote Command Execution: ${next ? "ON" : "OFF"}`, "ok");
         render();
       }
     });
@@ -1470,27 +1503,23 @@ export async function startInteractiveDashboard(): Promise<void> {
 
       const rNum = pushLine(renderedLine);
       hitboxes.registerFullRow(`item-${actualIdx}`, rNum, cols, (isDouble) => {
-        const alreadySelected = state.cursorByTab[state.tab] === actualIdx;
         state.cursorByTab[state.tab] = actualIdx;
         state.form.hasTypedInCurrentRow = false;
 
-        // If user clicked a text field on the form, focus it for typing (never advance away on click)
+        // If user clicked a text field on the form, focus it for typing
         if (state.tab === "form" && item.isTextField) {
           setStatus(
             isTr
-              ? "Simdi klavyeden yazin (Silmek icin Backspace, sonraki alan icin Enter)."
-              : "Type now on your keyboard (Backspace to erase, Enter for next field).",
+              ? "Klavyeden yazabilirsiniz (Silmek icin Backspace, onaylamak icin Enter)."
+              : "Type on your keyboard (Backspace to erase, Enter to confirm).",
             "info"
           );
           render();
           return;
         }
 
-        if (state.tab !== "hosts" || item.isAction || alreadySelected || isDouble) {
-          void item.onActivate();
-        } else {
-          render();
-        }
+        // Action items (buttons, generate key, scan, etc.) and double clicks or explicit non-host items execute immediately on click
+        void item.onActivate();
       });
     });
 
@@ -1723,8 +1752,17 @@ export async function startInteractiveDashboard(): Promise<void> {
       return true;
     }
 
-    // If current row is a cycle field ([5] SSH Key or [6] Group), Left/Right/Space/Enter cycles it
-    if (curRow === 4 || curRow === 5) {
+    // If current row is [5] SSH Key, Left/Right/Space/Enter cycles it
+    if (curRow === 4) {
+      if (ev.name === "left" || ev.name === "right" || ev.name === "enter" || ev.name === "space") {
+        const item = currentItems[curRow];
+        if (item) await item.onActivate();
+        return true;
+      }
+    }
+
+    // If current row is [6] Group, Left/Right/Space/Enter cycles it
+    if (curRow === 5) {
       if (ev.name === "left" || ev.name === "right" || ev.name === "enter" || ev.name === "space") {
         const item = currentItems[curRow];
         if (item) await item.onActivate();
@@ -2012,18 +2050,14 @@ export async function startInteractiveDashboard(): Promise<void> {
         continue;
       }
 
-      // Number Shortcuts 1..9
+      // Number Shortcuts 1..9 (Select the item and move focus, require Enter to activate)
       if (ev.name === "char" && ev.char && /^[1-9]$/.test(ev.char)) {
         const targetNum = Number(ev.char);
         const idx = currentItems.findIndex((it) => it.num === targetNum);
         if (idx !== -1) {
-          const item = currentItems[idx];
           state.cursorByTab[state.tab] = idx;
-          if (state.tab === "form" && item.isTextField) {
-            render();
-          } else {
-            await item.onActivate();
-          }
+          state.form.hasTypedInCurrentRow = false;
+          render();
         }
         continue;
       }
