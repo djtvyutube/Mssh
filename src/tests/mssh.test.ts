@@ -9,6 +9,8 @@ import {
   formatSshCommandForDisplay,
   formatWindowsCmdHandoffCommand
 } from "../core/connector";
+import { parseSshCommandFromHistoryLine } from "../core/discovery";
+import { expandSubnetTargetToIps } from "../core/networkScanner";
 import { parseSshConfigFile, syncToSshConfig } from "../core/sshConfigSync";
 import {
   exportProfilesToFile,
@@ -206,7 +208,25 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.ok(execResult.content[0].text.includes("disabled"));
   });
 
-  await t.test("5. Bilingual banner rendering and strict zero-emoji codebase audit", () => {
+  await t.test("5. Bilingual banner rendering, history parser, LAN IP expander, and zero-emoji audit", () => {
+    const parsedCmd = parseSshCommandFromHistoryLine(
+      "ssh -p 2222 -i ~/.ssh/id_ed25519 ubuntu@192.168.1.45",
+      "root"
+    );
+    assert.ok(parsedCmd);
+    assert.equal(parsedCmd.hostname, "192.168.1.45");
+    assert.equal(parsedCmd.user, "ubuntu");
+    assert.equal(parsedCmd.port, 2222);
+    assert.equal(parsedCmd.identityFile, "~/.ssh/id_ed25519");
+
+    const subnetIps = expandSubnetTargetToIps("192.168.1.0/24");
+    assert.equal(subnetIps.length, 254);
+    assert.equal(subnetIps[0], "192.168.1.1");
+    assert.equal(subnetIps[253], "192.168.1.254");
+
+    const rangeIps = expandSubnetTargetToIps("10.0.0.10-15");
+    assert.equal(rangeIps.length, 6);
+
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({
       version: "1.0.0",
@@ -217,6 +237,7 @@ test("MSSH Core & MCP Test Suite", async (t) => {
       handoffMode: "inline"
     });
     assert.equal(trLines.length, 6);
+    assert.ok(trLines[0].includes("SSH BAGLANTI MENUSU"));
 
     updateConfig({ lang: "en" });
     const enLines = renderBannerLines({
@@ -228,6 +249,7 @@ test("MSSH Core & MCP Test Suite", async (t) => {
       handoffMode: "window"
     });
     assert.equal(enLines.length, 6);
+    assert.ok(enLines[0].includes("SSH CONNECTION MENU"));
     assert.equal(getConfig().lang, "en");
 
     // Verify no unicode pictographic emojis exist in any source file

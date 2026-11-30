@@ -66,6 +66,17 @@ export interface TranslationDictionary {
   confirmDeletePrompt: string;
   cancelled: string;
 
+  // First Run, History Import, LAN Scan & Self-Update
+  firstRunHeader: string;
+  firstRunPrompt: string;
+  scanningPreviousConnections: string;
+  importedPreviousConnections: string;
+  noPreviousConnectionsFound: string;
+  scanningLanNetwork: string;
+  lanScanCompleted: string;
+  checkingForUpdates: string;
+  updatingFromGithub: string;
+
   // Key Manager
   keyGenerated: string;
   keyPermissionsFixed: string;
@@ -83,166 +94,202 @@ export interface TranslationDictionary {
 }
 
 const TR: TranslationDictionary = {
-  tagline: "SIFIR KALINTILI SSH BAGLANTI ORKESTRATORU",
-  platform: "PLATFORM",
-  engine: "MOTOR",
-  profiles: "ENVANTER",
-  handoff: "DEVIR MODU",
+  tagline: "SSH BAGLANTI MENUSU",
+  platform: "SISTEM",
+  engine: "SSH",
+  profiles: "KAYITLAR",
+  handoff: "MOD",
   hostsCount: "SUNUCU",
   keysCount: "ANAHTAR",
-  zeroResidency: "DOGRUDAN TERMINAL DEVRI [0 MB RAM]",
-  windowMode: "YENI TERMINAL PENCERESI",
+  zeroResidency: "Mevcut Terminal",
+  windowMode: "Yeni Pencere",
   ready: "HAZIR",
   missing: "YOK",
 
   tabHosts: "1:SUNUCULAR",
   tabKeys: "2:SSH ANAHTARLARI",
-  tabSync: "3:SSH CONFIG SENK",
-  tabSettings: "4:AYARLAR & MCP",
+  tabSync: "3:TARAMA & SENK",
+  tabSettings: "4:AYARLAR",
   tabHelp: "?:YARDIM",
-  searchPlaceholder: "Ara (Takma ad, IP, Kullanici, Etiket)...",
+  searchPlaceholder: "Ara (Ad, IP, Kullanici, Etiket)...",
   filterGroup: "GRUP",
-  noHostsFound: "Kayitli sunucu bulunamadi. Yeni sunucu eklemek icin [A] tusuna basin.",
-  hostInspector: "SUNUCU DETAYLARI VE BAGLANTI PROFILI",
-  resolvedSshCommand: "URETILEN DOGRAL OPENSSH KOMUTU",
-  statusReady: "Baglanti icin Enter, Yeni pencere icin W, Ekle: A, Duzenle: E, Sil: D, Test: T, Cikis: Q",
+  noHostsFound: "Kayitli sunucu yok. [A] ile ekleyin, [N] ile agi tarayin veya [I] ile gecmisi cekin.",
+  hostInspector: "SECILI SUNUCU BILGILERI",
+  resolvedSshCommand: "SSH KOMUTU",
+  statusReady: "Enter: Baglan | W: Yeni Pencere | A: Ekle | E: Duzenle | D: Sil | N: Ag Tarama | T: Test | Q: Cikis",
 
-  fieldAlias: "Takma Ad (Alias)",
-  fieldHostname: "Sunucu Adresi (IP/Host)",
-  fieldUser: "Kullanici (User)",
+  fieldAlias: "Sunucu Adi",
+  fieldHostname: "IP / Adres",
+  fieldUser: "Kullanici",
   fieldPort: "Port",
-  fieldIdentityFile: "SSH Anahtari (Key)",
-  fieldProxyJump: "Atlama Sunucusu (ProxyJump)",
-  fieldForwards: "Port Yonlendirme (-L/-R/-D)",
-  fieldGroup: "Grup / Ortam",
+  fieldIdentityFile: "SSH Anahtari",
+  fieldProxyJump: "Atlama Sunucusu",
+  fieldForwards: "Port Yonlendirme",
+  fieldGroup: "Grup",
   fieldTags: "Etiketler",
   fieldDescription: "Aciklama",
   fieldKeepAlive: "KeepAlive (sn)",
   fieldStrictHostKey: "Host Key Kontrolu",
   fieldCompression: "Sikistirma (-C)",
   fieldRemoteCommand: "Uzak Komut",
-  fieldAllowMcpExec: "MCP AI Komut Izni",
+  fieldAllowMcpExec: "MCP Komut Izni",
   fieldLastConnected: "Son Baglanti",
   fieldConnectionCount: "Baglanti Sayisi",
-  neverConnected: "Hic baglanilmadi",
+  neverConnected: "Yok",
 
-  hintHostsBar: "[Enter] Baglan  [W] Yeni Pencere  [/] Ara  [G] Grup  [A] Ekle  [E] Duzenle  [D] Sil  [T] Test  [Q] Cikis",
-  hintKeysBar: "[G] Yeni Anahtar Uret  [F] Izinleri Onar (chmod/icacls)  [C] Public Key Kopyala  [P] Sunucuya Yukle  [Q] Cikis",
-  hintSyncBar: "[S] ~/.ssh/config Senkronize Et  [I] ~/.ssh/config Iceri Aktar  [B] JSON Yedekle  [Q] Cikis",
-  hintSettingsBar: "[L] Dil Degistir (TR/EN)  [M] Devir Modu (Inline/Window)  [A] Animasyon  [X] MCP Uzak Komut Izni  [Q] Cikis",
+  hintHostsBar: "[Enter] Baglan  [W] Yeni Pencere  [/] Ara  [A] Ekle  [E] Duzenle  [D] Sil  [N] Ag Tarama  [T] Test  [Q] Cikis",
+  hintKeysBar: "[G] Yeni Anahtar  [F] Izinleri Onar  [C] Public Key Kopyala  [P] Sunucuya Yukle  [Q] Cikis",
+  hintSyncBar: "[I] Gecmis SSH'lari Tara  [N] Agdaki SSH'lari Tara  [S] ~/.ssh/config Kaydet  [B] Yedekle  [Q] Cikis",
+  hintSettingsBar: "[U] GitHub'dan Guncelle  [L] Dil (TR/EN)  [M] Baglanti Modu  [A] Animasyon  [X] MCP Izni  [Q] Cikis",
 
-  connectingTo: "Sunucuya dogal OpenSSH uzerinden baglaniliyor",
-  launchingWindowTo: "Yeni terminal penceresinde OpenSSH oturumu baslatiliyor",
-  handoffComplete: "MSSH bellekten tamamen kapatiliyor, kontrol OpenSSH istemcisine devredildi.",
-  preflightKeyCheck: "ANAHTAR VE IZIN DOGRULAMASI",
-  preflightTcpProbe: "HEDEF SOKET ERISIM KONTROLU",
-  preflightHandoff: "DOGAL OPENSSH SUREC DEVRI",
-  hostAdded: "Sunucu profili kaydedildi",
-  hostUpdated: "Sunucu profili guncellendi",
-  hostRemoved: "Sunucu profili silindi",
-  hostNotFound: "Belirtilen takma ada sahip sunucu bulunamadi",
-  confirmDeletePrompt: "Bu sunucu profilini silmek istediginize emin misiniz? (y/N): ",
-  cancelled: "Islem iptal edildi.",
+  connectingTo: "SSH baglantisi baslatiliyor",
+  launchingWindowTo: "Yeni pencerede SSH baglantisi aciliyor",
+  handoffComplete: "MSSH kapatildi, baglanti dogrudan SSH istemcisine aktarildi.",
+  preflightKeyCheck: "SSH anahtari kontrol ediliyor",
+  preflightTcpProbe: "Sunucu baglantisi hazirlaniyor",
+  preflightHandoff: "SSH oturumu aciliyor",
+  hostAdded: "Sunucu eklendi",
+  hostUpdated: "Sunucu guncellendi",
+  hostRemoved: "Sunucu silindi",
+  hostNotFound: "Sunucu bulunamadi",
+  confirmDeletePrompt: "Bu sunucuyu silmek istiyor musunuz? (e/H): ",
+  cancelled: "Iptal edildi.",
 
-  keyGenerated: "Yeni SSH anahtar cifti basariyla olusturuldu ve dosya izinleri kilitlendi",
-  keyPermissionsFixed: "SSH anahtar dosya izinleri isletim sistemi guvenlik politikasina gore onarildi",
-  keyDeployed: "Public key hedef sunucunun ~/.ssh/authorized_keys dosyasina islendi",
-  noKeysFound: "~/.ssh dizininde SSH anahtari bulunamadi. [G] ile yeni bir Ed25519 anahtari uretebilirsiniz.",
+  firstRunHeader: "MSSH ILK KURULUM SIHIRBAZI",
+  firstRunPrompt: "Onceki SSH baglantilarinizi (gecmis, config, known_hosts) tarayip eklemek ister misiniz? (E/h): ",
+  scanningPreviousConnections: "Onceki SSH baglantilari taraniyor...",
+  importedPreviousConnections: "Onceki SSH baglantilari tarandi ve listeye eklendi",
+  noPreviousConnectionsFound: "Bilgisayarda kayitli onceki SSH baglantisi bulunamadi.",
+  scanningLanNetwork: "Yerel agdaki (LAN) acik SSH sunuculari taraniyor...",
+  lanScanCompleted: "Yerel ag SSH taramasi tamamlandi",
+  checkingForUpdates: "GitHub deposundan en guncel surum kontrol ediliyor...",
+  updatingFromGithub: "GitHub deposundan en son surum indiriliyor ve kuruluyor...",
 
-  syncCompleted: "Tum MSSH sunucu profilleri ~/.ssh/config dosyasina senkronize edildi",
-  importCompleted: "~/.ssh/config dosyasindaki mevcut sunucular MSSH envanterine aktarildi",
+  keyGenerated: "Yeni SSH anahtari olusturuldu",
+  keyPermissionsFixed: "SSH anahtar izinleri duzeltildi",
+  keyDeployed: "Public key sunucuya yuklendi",
+  noKeysFound: "~/.ssh klasorunde SSH anahtari bulunamadi. [G] ile yeni anahtar olusturabilirsiniz.",
 
-  mcpStarted: "MSSH Model Context Protocol (MCP) sunucusu stdio uzerinde dinlemede",
-  mcpExecDisabledErr: "Guvenlik Politikasi: Bu sunucu icin MCP uzerinden dogrudan komut calistirma izni kapali.",
-  mcpBlockedCmdErr: "Guvenlik Politikasi: Tehlikeli kalip iceren komut engellendi."
+  syncCompleted: "Sunucu listesi ~/.ssh/config dosyasina kaydedildi",
+  importCompleted: "Bilgisayardaki onceki SSH baglantilari listeye eklendi",
+
+  mcpStarted: "MSSH MCP sunucusu baslatildi",
+  mcpExecDisabledErr: "Bu sunucu icin MCP uzerinden komut calistirma izni kapali.",
+  mcpBlockedCmdErr: "Guvenlik nedeniyle bu komut engellendi."
 };
 
 const EN: TranslationDictionary = {
-  tagline: "ZERO-RESIDENCY SSH CONNECTION ORCHESTRATOR",
-  platform: "PLATFORM",
-  engine: "ENGINE",
-  profiles: "INVENTORY",
-  handoff: "HANDOFF",
+  tagline: "SSH CONNECTION MENU",
+  platform: "SYSTEM",
+  engine: "SSH",
+  profiles: "SAVED",
+  handoff: "MODE",
   hostsCount: "HOSTS",
   keysCount: "KEYS",
-  zeroResidency: "DIRECT TERMINAL HANDOFF [0 MB RAM]",
-  windowMode: "DETACHED TERMINAL WINDOW",
+  zeroResidency: "Current Terminal",
+  windowMode: "New Window",
   ready: "READY",
   missing: "MISSING",
 
   tabHosts: "1:HOSTS",
   tabKeys: "2:SSH KEYS",
-  tabSync: "3:SSH CONFIG SYNC",
-  tabSettings: "4:SETTINGS & MCP",
+  tabSync: "3:SCAN & SYNC",
+  tabSettings: "4:SETTINGS",
   tabHelp: "?:HELP",
-  searchPlaceholder: "Search (Alias, IP, User, Tag)...",
+  searchPlaceholder: "Search (Name, IP, User, Tag)...",
   filterGroup: "GROUP",
-  noHostsFound: "No hosts configured yet. Press [A] to register a new SSH host.",
-  hostInspector: "HOST INSPECTOR & CONNECTION PROFILE",
-  resolvedSshCommand: "RESOLVED NATIVE OPENSSH COMMAND",
-  statusReady: "Press Enter to connect, W for new window, A: Add, E: Edit, D: Delete, T: Test, Q: Quit",
+  noHostsFound: "No saved hosts. Press [A] to add, [N] to scan network, or [I] to import history.",
+  hostInspector: "SELECTED HOST DETAILS",
+  resolvedSshCommand: "SSH COMMAND",
+  statusReady: "Enter: Connect | W: New Window | A: Add | E: Edit | D: Delete | N: LAN Scan | T: Test | Q: Quit",
 
-  fieldAlias: "Alias",
+  fieldAlias: "Host Name",
   fieldHostname: "Hostname / IP",
   fieldUser: "User",
   fieldPort: "Port",
-  fieldIdentityFile: "SSH Identity Key",
-  fieldProxyJump: "Jump Host (ProxyJump)",
-  fieldForwards: "Port Forwards (-L/-R/-D)",
-  fieldGroup: "Group / Env",
+  fieldIdentityFile: "SSH Key",
+  fieldProxyJump: "Jump Host",
+  fieldForwards: "Port Forwards",
+  fieldGroup: "Group",
   fieldTags: "Tags",
   fieldDescription: "Description",
   fieldKeepAlive: "KeepAlive (sec)",
-  fieldStrictHostKey: "StrictHostKeyChecking",
+  fieldStrictHostKey: "Host Key Check",
   fieldCompression: "Compression (-C)",
   fieldRemoteCommand: "Remote Command",
-  fieldAllowMcpExec: "MCP AI Exec Allowed",
+  fieldAllowMcpExec: "MCP Exec Allowed",
   fieldLastConnected: "Last Connected",
-  fieldConnectionCount: "Connection Count",
-  neverConnected: "Never connected",
+  fieldConnectionCount: "Connections",
+  neverConnected: "Never",
 
-  hintHostsBar: "[Enter] Connect  [W] New Window  [/] Search  [G] Group  [A] Add  [E] Edit  [D] Delete  [T] Test  [Q] Quit",
-  hintKeysBar: "[G] Generate Key  [F] Fix Permissions (chmod/icacls)  [C] Copy Public Key  [P] Deploy to Host  [Q] Quit",
-  hintSyncBar: "[S] Sync to ~/.ssh/config  [I] Import ~/.ssh/config  [B] Export JSON Backup  [Q] Quit",
-  hintSettingsBar: "[L] Toggle Language (TR/EN)  [M] Handoff Mode (Inline/Window)  [A] Animations  [X] MCP Remote Exec  [Q] Quit",
+  hintHostsBar: "[Enter] Connect  [W] New Window  [/] Search  [A] Add  [E] Edit  [D] Delete  [N] LAN Scan  [T] Test  [Q] Quit",
+  hintKeysBar: "[G] Generate Key  [F] Fix Permissions  [C] Copy Public Key  [P] Deploy to Host  [Q] Quit",
+  hintSyncBar: "[I] Scan Previous SSH  [N] Scan LAN Network  [S] Save ~/.ssh/config  [B] Backup  [Q] Quit",
+  hintSettingsBar: "[U] Update from GitHub  [L] Language (TR/EN)  [M] Connect Mode  [A] Animation  [X] MCP Exec  [Q] Quit",
 
-  connectingTo: "Connecting via native OpenSSH client to",
-  launchingWindowTo: "Launching detached OpenSSH terminal session to",
-  handoffComplete: "Terminating MSSH process completely; terminal control handed off to OpenSSH.",
-  preflightKeyCheck: "SSH KEY & PERMISSION VERIFICATION",
-  preflightTcpProbe: "TARGET TCP SOCKET REACHABILITY",
-  preflightHandoff: "NATIVE OPENSSH PROCESS HANDOFF",
-  hostAdded: "Host profile saved",
-  hostUpdated: "Host profile updated",
-  hostRemoved: "Host profile removed",
-  hostNotFound: "No host found matching alias",
-  confirmDeletePrompt: "Are you sure you want to delete this host profile? (y/N): ",
-  cancelled: "Operation cancelled.",
+  connectingTo: "Starting SSH connection to",
+  launchingWindowTo: "Opening SSH connection in a new window to",
+  handoffComplete: "MSSH closed; terminal handed over directly to native SSH.",
+  preflightKeyCheck: "Checking SSH key",
+  preflightTcpProbe: "Preparing host connection",
+  preflightHandoff: "Opening SSH session",
+  hostAdded: "Host saved",
+  hostUpdated: "Host updated",
+  hostRemoved: "Host deleted",
+  hostNotFound: "Host not found",
+  confirmDeletePrompt: "Are you sure you want to delete this host? (y/N): ",
+  cancelled: "Cancelled.",
 
-  keyGenerated: "New SSH key pair generated and file permissions locked down",
-  keyPermissionsFixed: "SSH key file permissions repaired according to OS security policy",
-  keyDeployed: "Public key deployed to target host ~/.ssh/authorized_keys",
-  noKeysFound: "No SSH keys discovered in ~/.ssh. Press [G] to generate a new Ed25519 key pair.",
+  firstRunHeader: "MSSH FIRST-TIME SETUP",
+  firstRunPrompt: "Do you want to scan and import your previous SSH connections (history, config, known_hosts)? (Y/n): ",
+  scanningPreviousConnections: "Scanning previous SSH connections...",
+  importedPreviousConnections: "Scanned and imported previous SSH connections",
+  noPreviousConnectionsFound: "No previous SSH connections found on this computer.",
+  scanningLanNetwork: "Scanning local network (LAN) for active SSH servers...",
+  lanScanCompleted: "Local network SSH scan completed",
+  checkingForUpdates: "Checking GitHub repository for the latest version...",
+  updatingFromGithub: "Downloading and installing the latest version from GitHub...",
 
-  syncCompleted: "All MSSH host profiles synchronized to ~/.ssh/config",
-  importCompleted: "Existing host blocks imported from ~/.ssh/config into MSSH inventory",
+  keyGenerated: "New SSH key generated",
+  keyPermissionsFixed: "SSH key file permissions repaired",
+  keyDeployed: "Public key deployed to host",
+  noKeysFound: "No SSH keys found in ~/.ssh. Press [G] to generate a new key.",
 
-  mcpStarted: "MSSH Model Context Protocol (MCP) server listening on stdio",
-  mcpExecDisabledErr: "Security Policy: Remote command execution via MCP is disabled for this host.",
-  mcpBlockedCmdErr: "Security Policy: Command blocked due to restricted pattern match."
+  syncCompleted: "Host list saved to ~/.ssh/config",
+  importCompleted: "Imported previous SSH connections into host list",
+
+  mcpStarted: "MSSH MCP server started",
+  mcpExecDisabledErr: "Remote command execution via MCP is disabled for this host.",
+  mcpBlockedCmdErr: "Command blocked by security policy."
 };
 
+/**
+ * Automatically detects the operating system's language (Turkish or English).
+ */
 export function detectDefaultLanguage(): LanguageCode {
+  const explicit = (process.env.MSSH_LANG || "").trim().toLowerCase();
+  if (explicit === "tr" || explicit.startsWith("tr_") || explicit.startsWith("tr-")) {
+    return "tr";
+  }
+  if (explicit === "en" || explicit.startsWith("en_") || explicit.startsWith("en-")) {
+    return "en";
+  }
+
   const envLang = (
-    process.env.MSSH_LANG ||
     process.env.LC_ALL ||
     process.env.LC_MESSAGES ||
     process.env.LANG ||
+    process.env.LANGUAGE ||
     ""
   ).toLowerCase();
+
   if (envLang.startsWith("tr")) {
     return "tr";
   }
+  if (envLang.startsWith("en")) {
+    return "en";
+  }
+
   try {
     const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
     if (intlLocale.startsWith("tr")) {
@@ -251,9 +298,10 @@ export function detectDefaultLanguage(): LanguageCode {
   } catch {
     // Fallback
   }
-  return "tr"; // Default to Turkish with instant switch to English via config/TUI
+
+  return "en";
 }
 
 export function t(lang: LanguageCode): TranslationDictionary {
-  return lang === "en" ? EN : TR;
+  return lang === "tr" ? TR : EN;
 }

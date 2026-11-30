@@ -55,6 +55,8 @@ export function getDefaultConfig(): MsshConfig {
     defaultUser,
     defaultPort: 22,
     connectTimeoutSec: 10,
+    firstRunCompleted: false,
+    autoCheckUpdates: true,
     mcpPolicy: {
       allowRemoteExec: true,
       commandTimeoutMs: 30000,

@@ -45,14 +45,14 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     detail: keygenAvailable ? "Available in PATH" : "Missing 'ssh-keygen' binary in system PATH"
   });
 
-  // 4. Zero-Residency Wrapper Handoff Status
+  // 4. Direct SSH Handoff Wrapper Status
   const handoffActive = Boolean(process.env.MSSH_HANDOFF_FILE);
   checks.push({
-    name: "Zero-Residency Handoff Wrapper",
+    name: "Direct SSH Handoff Wrapper",
     status: handoffActive ? "OK" : "WARN",
     detail: handoffActive
-      ? `Active (${process.env.MSSH_HANDOFF_FORMAT || "native"}) -> 0 MB RAM during SSH sessions`
-      : "Running via direct Node invocation (use 'mssh' wrapper for 0 MB RAM handoff)"
+      ? `Active (${process.env.MSSH_HANDOFF_FORMAT || "native"}) -> MSSH closes completely on connect`
+      : "Running via direct Node invocation (use 'mssh' command so MSSH closes on connect)"
   });
 
   // 5. MSSH Storage

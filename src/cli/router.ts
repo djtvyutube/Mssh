@@ -4,6 +4,7 @@ import {
   formatSshCommandForDisplay,
   testHostConnection
 } from "../core/connector";
+import { importDiscoveredConnections } from "../core/discovery";
 import { formatDoctorReport, runDoctorChecks } from "../core/doctor";
 import {
   copyPublicKeyToClipboard,
@@ -13,7 +14,12 @@ import {
   fixKeyPermissions,
   generateSshKey
 } from "../core/keyManager";
-import { parseSshConfigFile, syncToSshConfig } from "../core/sshConfigSync";
+import {
+  detectLocalSubnets,
+  importScannedLanHosts,
+  scanNetworkForSshServers
+} from "../core/networkScanner";
+import { syncToSshConfig } from "../core/sshConfigSync";
 import {
   MSSH_VERSION,
   exportProfilesToFile,
@@ -27,6 +33,7 @@ import {
   upsertHost
 } from "../core/store";
 import { AnimationMode, HandoffMode, LanguageCode, PortForwardRule } from "../core/types";
+import { checkRemoteVersion, performSelfUpdate } from "../core/updater";
 import { getMcpClientConfigSnippet, startMcpServer } from "../mcp/server";
 import { startInteractiveDashboard } from "../tui/dashboard";
 import { formatForwardsInput, runHostFormWizard, runKeyGenWizard } from "../tui/forms";
@@ -128,18 +135,36 @@ export function printHelp(): void {
   const lines = [
     theme.accentBold(isTr ? "KULLANIM (USAGE):" : "USAGE:"),
     `  ${theme.white("mssh")}                                   ${theme.muted(
-      isTr ? "# Etkilesimli TUI kontrol panelini acar" : "# Launch interactive TUI dashboard"
+      isTr ? "# SSH baglanti menusunu acar" : "# Open interactive SSH connection menu"
     )}`,
     `  ${theme.white("mssh <alias> [-w|--window]")}             ${theme.muted(
       isTr
-        ? "# Sunucuya dogal ssh ile baglanir ve MSSH'i kapatir (0 MB RAM)"
-        : "# Connect to <alias> via native ssh and exit MSSH (0 MB RAM)"
+        ? "# Sunucuya baglanir ve MSSH'i tamamen kapatir"
+        : "# Connect to <alias> via native ssh and close MSSH"
     )}`,
     `  ${theme.white("mssh connect <alias> [-w] [-- <args>]")}  ${theme.muted(
-      isTr ? "# Ek OpenSSH bayraklari ile baglanir" : "# Connect with optional extra OpenSSH flags"
+      isTr ? "# Ek OpenSSH parametreleriyle baglanir" : "# Connect with extra OpenSSH flags"
     )}`,
     "",
-    theme.accentBold(isTr ? "SUNUCU YONETIMI (HOST MANAGEMENT):" : "HOST MANAGEMENT:"),
+    theme.accentBold(isTr ? "OTOMATIK TARAMA VE GUNCELLEME:" : "DISCOVERY, LAN SCAN & SELF-UPDATE:"),
+    `  ${theme.white("mssh discover")}                          ${theme.muted(
+      isTr
+        ? "# Onceki SSH baglantilarini (gecmis, config, known_hosts, PuTTY) tarar ve ekler"
+        : "# Scan and import previous SSH connections (history, config, known_hosts, PuTTY)"
+    )}`,
+    `  ${theme.white("mssh scan [--subnet 192.168.1.0/24] [--port 22] [--add]")}`,
+    `                                         ${theme.muted(
+      isTr
+        ? "# Yerel agdaki (LAN) acik SSH sunucularini otomatik bulur ve ekler"
+        : "# Scan local network (LAN) for active SSH servers"
+    )}`,
+    `  ${theme.white("mssh update")}                            ${theme.muted(
+      isTr
+        ? "# GitHub deposundan en guncel surumu indirir ve kendini gunceller"
+        : "# Check GitHub repository and update MSSH to the latest version"
+    )}`,
+    "",
+    theme.accentBold(isTr ? "SUNUCU YONETIMI (HOSTS):" : "HOST MANAGEMENT:"),
     `  ${theme.white("mssh ls [--group <G>] [--tag <T>] [--json]")}`,
     `  ${theme.white("mssh add [<alias>] --host <ip> [--user <U>] [--port <P>] [--key <K>] [--jump <J>]")}`,
     `           ${theme.white("[-L <local:host:port>] [-R <remote:host:port>] [-D <port>] [--group <G>]")}`,
@@ -147,41 +172,30 @@ export function printHelp(): void {
     `  ${theme.white("mssh rm <alias>")}`,
     `  ${theme.white("mssh test <alias>")}`,
     "",
-    theme.accentBold(isTr ? "SSH ANAHTAR YONETIMI (KEY LIFECYCLE):" : "SSH KEY LIFECYCLE & PERMISSIONS:"),
+    theme.accentBold(isTr ? "SSH ANAHTARLARI (SSH KEYS):" : "SSH KEYS & PERMISSIONS:"),
     `  ${theme.white("mssh key ls [--json]")}                   ${theme.muted(
-      isTr ? "# ~/.ssh altindaki anahtarlari ve izinlerini listeler" : "# List discovered keys and OS permission status"
+      isTr ? "# ~/.ssh anahtarlarini ve izinlerini listeler" : "# List SSH keys and permission status"
     )}`,
     `  ${theme.white("mssh key gen [--name <N>] [--type ed25519|rsa]")}`,
     `  ${theme.white("mssh key fix [<key-path>]")}              ${theme.muted(
-      isTr ? "# Windows (icacls) ve Linux (chmod 600) izin hatalarini onarir" : "# Repair key permissions on Windows (icacls) & Linux (chmod 600)"
+      isTr ? "# Windows (icacls) ve Linux (chmod 600) anahtar izinlerini onarir" : "# Repair key permissions on Windows (icacls) & Linux (chmod 600)"
     )}`,
     `  ${theme.white("mssh key deploy <alias> [--key <name>]")} ${theme.muted(
-      isTr ? "# Public key'i hedef sunucuya yukler (ssh-copy-id)" : "# Cross-platform ssh-copy-id deployment to remote host"
+      isTr ? "# Public key'i hedef sunucuya yukler (ssh-copy-id)" : "# Deploy public key to remote server (ssh-copy-id)"
     )}`,
     `  ${theme.white("mssh key copy <name>")}                   ${theme.muted(
-      isTr ? "# Public key icerigini panoya kopyalar" : "# Copy public key (.pub) to system clipboard"
+      isTr ? "# Public key'i panoya kopyalar" : "# Copy public key (.pub) to clipboard"
     )}`,
     "",
-    theme.accentBold(isTr ? "SENKRONIZASYON, YEDEKLEME VE AI (MCP):" : "SYNC, BACKUP & AI (MODEL CONTEXT PROTOCOL):"),
+    theme.accentBold(isTr ? "YEDEKLEME, AYARLAR VE MCP (AI):" : "BACKUP, SETTINGS & MCP (AI):"),
     `  ${theme.white("mssh sync [--import]")}                   ${theme.muted(
-      isTr ? "# ~/.ssh/config ile cift yonlu senkronizasyon" : "# Synchronize with or import from ~/.ssh/config"
+      isTr ? "# ~/.ssh/config ile esitler" : "# Synchronize with ~/.ssh/config"
     )}`,
-    `  ${theme.white("mssh export <file> [--passphrase <P>]")}  ${theme.muted(
-      isTr ? "# AES-256-GCM sifreli veya duz JSON yedek alir" : "# Export plain or AES-256-GCM encrypted backup"
-    )}`,
-    `  ${theme.white("mssh import <file> [--passphrase <P>]")}  ${theme.muted(
-      isTr ? "# Yedek dosyasindan profilleri geri yukler" : "# Restore profiles from backup file"
-    )}`,
+    `  ${theme.white("mssh export <file> [--passphrase <P>]")}`,
+    `  ${theme.white("mssh import <file> [--passphrase <P>]")}`,
     `  ${theme.white("mssh config [list|get|set] <key> <val>")}`,
-    `  ${theme.white("mssh mcp")}                               ${theme.muted(
-      isTr ? "# AI ajanlari icin stdio MCP sunucusunu baslatir" : "# Start stdio MCP server for AI assistants"
-    )}`,
-    `  ${theme.white("mssh mcp-config")}                        ${theme.muted(
-      isTr ? "# AI araclari icin MCP JSON yapilandirmasini yazdirir" : "# Print MCP client JSON configuration snippet"
-    )}`,
-    `  ${theme.white("mssh doctor")}                            ${theme.muted(
-      isTr ? "# Tum sistem, OpenSSH ve izin kontrollerini calistirir" : "# Run full cross-platform environment diagnostics"
-    )}`,
+    `  ${theme.white("mssh mcp | mssh mcp-config")}`,
+    `  ${theme.white("mssh doctor")}`,
     ""
   ];
 
@@ -189,7 +203,7 @@ export function printHelp(): void {
 }
 
 export async function runCli(argv: string[]): Promise<void> {
-  // No arguments -> Interactive TUI Dashboard
+  // No arguments -> Interactive TUI Menu
   if (argv.length === 0) {
     await startInteractiveDashboard();
     return;
@@ -207,7 +221,7 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // MCP stdio server (must not print any banner to stdout!)
+  // MCP stdio server
   if (first === "mcp") {
     startMcpServer();
     return;
@@ -227,6 +241,137 @@ export async function runCli(argv: string[]): Promise<void> {
 
   const { positional, flags, extraAfterDoubleDash } = parseFlagArgs(argv.slice(1));
 
+  // SELF-UPDATE FROM GITHUB REPO
+  if (first === "update" || first === "upgrade" || first === "self-update") {
+    const cfg = getConfig();
+    const isTr = cfg.lang === "tr";
+    process.stdout.write(
+      `${theme.infoTag()} ${
+        isTr
+          ? "GitHub deposu kontrol ediliyor (https://github.com/djtvyutube/Mssh)..."
+          : "Checking GitHub repository (https://github.com/djtvyutube/Mssh)..."
+      }\n`
+    );
+    const verCheck = await checkRemoteVersion(4000);
+    if (verCheck.latestVersion) {
+      process.stdout.write(
+        `${theme.infoTag()} ${isTr ? "Mevcut surum" : "Current"}: v${verCheck.currentVersion} | GitHub: v${verCheck.latestVersion}\n`
+      );
+    }
+    process.stdout.write(
+      `${theme.execTag()} ${
+        isTr
+          ? "En guncel surum indiriliyor ve kuruluyor..."
+          : "Downloading and installing latest version from GitHub..."
+      }\n`
+    );
+    const res = await performSelfUpdate();
+    process.stdout.write(`${res.success ? theme.okTag() : theme.errTag()} ${res.message}\n`);
+    if (!res.success) process.exit(1);
+    return;
+  }
+
+  // DISCOVER PREVIOUS SSH CONNECTIONS
+  if (first === "discover" || first === "import-history") {
+    const res = importDiscoveredConnections();
+    if (flags.json) {
+      process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+      return;
+    }
+    for (const item of res.items) {
+      process.stdout.write(
+        `${theme.okTag()} Added ${theme.accentBold(item.alias)} (${item.user}@${item.hostname}:${item.port}) [${item.source}]\n`
+      );
+    }
+    process.stdout.write(
+      `${theme.infoTag()} Discovered ${res.totalDiscovered} previous SSH connection(s), imported ${res.imported} new host(s).\n`
+    );
+    return;
+  }
+
+  // LAN NETWORK SSH SCANNER
+  if (first === "scan") {
+    const subnetArg =
+      typeof flags.subnet === "string"
+        ? flags.subnet
+        : positional[0];
+    const portArg =
+      typeof flags.port === "string"
+        ? Number(flags.port)
+        : typeof flags.p === "string"
+        ? Number(flags.p)
+        : 22;
+
+    const subnets = detectLocalSubnets();
+    const targetDisplay = subnetArg || (subnets[0] ? subnets[0].cidrBase : "local /24");
+
+    if (!flags.json) {
+      process.stdout.write(
+        `${theme.infoTag()} Scanning network ${theme.accentBold(targetDisplay)} on port ${portArg}...\n`
+      );
+    }
+
+    const found = await scanNetworkForSshServers({
+      subnet: subnetArg,
+      port: portArg,
+      onProgress: (scanned, total, count) => {
+        if (!flags.json && process.stdout.isTTY) {
+          process.stdout.write(
+            `\r\x1b[2K ${theme.execTag()} Scanned ${scanned}/${total} IPs | Found: ${count} SSH server(s)`
+          );
+        }
+      }
+    });
+
+    if (!flags.json && process.stdout.isTTY) {
+      process.stdout.write("\r\x1b[2K");
+    }
+
+    if (flags.json) {
+      process.stdout.write(JSON.stringify(found, null, 2) + "\n");
+      return;
+    }
+
+    if (found.length === 0) {
+      process.stdout.write(`${theme.warnTag()} No active SSH servers responded on ${targetDisplay}:${portArg}.\n`);
+      return;
+    }
+
+    process.stdout.write(horizontalLine(84, "-") + "\n");
+    process.stdout.write(
+      ` ${theme.muted("IP ADDRESS".padEnd(18, " "))} ${theme.muted("PORT".padEnd(8, " "))} ${theme.muted(
+        "LATENCY".padEnd(10, " ")
+      )} ${theme.muted("HOSTNAME / SSH BANNER")}\n`
+    );
+    process.stdout.write(horizontalLine(84, "-") + "\n");
+
+    for (const h of found) {
+      const info = [h.hostname, h.banner].filter(Boolean).join(" | ") || "SSH Service";
+      process.stdout.write(
+        ` ${theme.accentBold(h.ip.padEnd(18, " "))} ${theme.white(
+          String(h.port).padEnd(8, " ")
+        )} ${theme.success(`${h.latencyMs}ms`.padEnd(10, " "))} ${theme.muted(info)}\n`
+      );
+    }
+    process.stdout.write(horizontalLine(84, "-") + "\n");
+
+    if (flags.add || flags.import) {
+      const userFlag =
+        typeof flags.user === "string"
+          ? flags.user
+          : typeof flags.u === "string"
+          ? flags.u
+          : undefined;
+      const addedCount = importScannedLanHosts(found, userFlag);
+      process.stdout.write(`${theme.okTag()} Added ${addedCount} discovered LAN SSH host(s) to MSSH.\n`);
+    } else {
+      process.stdout.write(
+        `${theme.infoTag()} Pass '--add' ('mssh scan --add') to automatically add discovered hosts to your list.\n`
+      );
+    }
+    return;
+  }
+
   // LIST / LS
   if (first === "ls" || first === "list") {
     const hosts = listHosts({
@@ -242,13 +387,15 @@ export async function runCli(argv: string[]): Promise<void> {
 
     printBannerHeader();
     if (hosts.length === 0) {
-      process.stdout.write(` ${theme.infoTag()} No SSH hosts registered. Use 'mssh add' or run 'mssh' to add one.\n`);
+      process.stdout.write(
+        ` ${theme.infoTag()} No SSH hosts registered. Use 'mssh add', 'mssh discover', or 'mssh scan --add'.\n`
+      );
       return;
     }
 
     process.stdout.write(horizontalLine(96, "-") + "\n");
     process.stdout.write(
-      ` ${theme.muted("ALIAS".padEnd(18, " "))} ${theme.muted("TARGET (USER@HOST:PORT)".padEnd(32, " "))} ${theme.muted(
+      ` ${theme.muted("NAME".padEnd(18, " "))} ${theme.muted("ADDRESS (USER@HOST:PORT)".padEnd(32, " "))} ${theme.muted(
         "GROUP".padEnd(10, " ")
       )} ${theme.muted("KEY / FORWARDS".padEnd(30, " "))}\n`
     );
@@ -344,7 +491,7 @@ export async function runCli(argv: string[]): Promise<void> {
     });
 
     process.stdout.write(
-      `${theme.okTag()} Host profile ${created ? "added" : "updated"}: ${theme.accentBold(
+      `${theme.okTag()} Host ${created ? "added" : "updated"}: ${theme.accentBold(
         profile.alias
       )} -> ${theme.white(formatSshCommandForDisplay(profile))}\n`
     );
@@ -419,7 +566,7 @@ export async function runCli(argv: string[]): Promise<void> {
       process.stderr.write(`${theme.errTag()} Host not found: '${alias}'\n`);
       process.exit(1);
     }
-    process.stdout.write(`${theme.okTag()} Removed host profile: ${theme.accentBold(alias)}\n`);
+    process.stdout.write(`${theme.okTag()} Removed host: ${theme.accentBold(alias)}\n`);
     return;
   }
 
@@ -443,29 +590,29 @@ export async function runCli(argv: string[]): Promise<void> {
     }
 
     process.stdout.write(horizontalLine(72, "-") + "\n");
-    process.stdout.write(` ${theme.accentBold(`MSSH PRE-FLIGHT DIAGNOSTICS // ${host.alias}`)}\n`);
+    process.stdout.write(` ${theme.accentBold(`MSSH CONNECTION TEST // ${host.alias}`)}\n`);
     process.stdout.write(horizontalLine(72, "-") + "\n");
     process.stdout.write(
-      ` ${diag.sshBinaryFound ? theme.okTag() : theme.errTag()} OpenSSH Binary    : ${
+      ` ${diag.sshBinaryFound ? theme.okTag() : theme.errTag()} OpenSSH Client    : ${
         diag.sshVersion || "MISSING"
       }\n`
     );
     process.stdout.write(
-      ` ${diag.dnsResolved ? theme.okTag() : theme.errTag()} DNS Resolution    : ${host.hostname} -> ${
+      ` ${diag.dnsResolved ? theme.okTag() : theme.errTag()} DNS Lookup        : ${host.hostname} -> ${
         diag.resolvedIp || "FAILED"
       }\n`
     );
     process.stdout.write(
-      ` ${diag.tcpReachable ? theme.okTag() : theme.errTag()} TCP Reachability  : ${host.hostname}:${
+      ` ${diag.tcpReachable ? theme.okTag() : theme.errTag()} TCP Connection    : ${host.hostname}:${
         host.port
       } ${diag.tcpReachable ? `(${diag.latencyMs}ms)` : "(UNREACHABLE)"}\n`
     );
     process.stdout.write(
-      ` ${diag.keyExists && diag.keyPermissionsOk ? theme.okTag() : theme.warnTag()} SSH Identity Key  : ${
+      ` ${diag.keyExists && diag.keyPermissionsOk ? theme.okTag() : theme.warnTag()} SSH Key           : ${
         diag.keyPath || "Default / Agent"
       }\n`
     );
-    process.stdout.write(` ${theme.infoTag()} Native Command    : ${theme.secondary(diag.resolvedCommand)}\n`);
+    process.stdout.write(` ${theme.infoTag()} SSH Command       : ${theme.secondary(diag.resolvedCommand)}\n`);
     for (const w of diag.warnings) {
       process.stdout.write(` ${theme.warnTag()} ${w}\n`);
     }
@@ -558,7 +705,7 @@ export async function runCli(argv: string[]): Promise<void> {
       const copied = copyPublicKeyToClipboard(found.publicKeyContent);
       process.stdout.write(found.publicKeyContent + "\n");
       if (copied) {
-        process.stdout.write(`${theme.okTag()} Copied '${found.name}.pub' to system clipboard.\n`);
+        process.stdout.write(`${theme.okTag()} Copied '${found.name}.pub' to clipboard.\n`);
       }
       return;
     }
@@ -585,19 +732,16 @@ export async function runCli(argv: string[]): Promise<void> {
   // SYNC
   if (first === "sync") {
     if (flags.import) {
-      const discovered = parseSshConfigFile();
-      for (const h of discovered) {
-        upsertHost(h);
-      }
+      const res = importDiscoveredConnections();
       process.stdout.write(
-        `${theme.okTag()} Imported ${discovered.length} host profile(s) from ~/.ssh/config into MSSH.\n`
+        `${theme.okTag()} Imported ${res.imported} new SSH connection(s) (${res.totalDiscovered} total discovered).\n`
       );
       return;
     }
     const hosts = loadAllHosts();
     const targetPath = syncToSshConfig(hosts);
     process.stdout.write(
-      `${theme.okTag()} Synchronized ${hosts.length} MSSH host profile(s) to ${targetPath}\n`
+      `${theme.okTag()} Saved ${hosts.length} MSSH host(s) to ${targetPath}\n`
     );
     return;
   }
@@ -694,7 +838,7 @@ export async function runCli(argv: string[]): Promise<void> {
   const host = findBestMatchingHost(targetAlias);
   if (!host) {
     process.stderr.write(
-      `${theme.errTag()} No host found matching '${targetAlias}'. Run 'mssh ls' to view configured hosts or 'mssh add' to create one.\n`
+      `${theme.errTag()} No host found matching '${targetAlias}'. Run 'mssh ls' to view hosts or 'mssh add' to create one.\n`
     );
     process.exit(1);
   }

@@ -1,10 +1,12 @@
 import path from "node:path";
+import readline from "node:readline";
 import {
   detectOpenSshVersion,
   executeConnectionHandoff,
   formatSshCommandForDisplay,
   testHostConnection
 } from "../core/connector";
+import { importDiscoveredConnections } from "../core/discovery";
 import {
   copyPublicKeyToClipboard,
   deployPublicKeyToHost,
@@ -13,9 +15,13 @@ import {
   fixKeyPermissions
 } from "../core/keyManager";
 import {
+  detectLocalSubnets,
+  importScannedLanHosts,
+  scanNetworkForSshServers
+} from "../core/networkScanner";
+import {
   formatHostToSshConfigBlock,
   getSshConfigPath,
-  parseSshConfigFile,
   syncToSshConfig
 } from "../core/sshConfigSync";
 import {
@@ -26,10 +32,10 @@ import {
   listHosts,
   loadAllHosts,
   removeHost,
-  updateConfig,
-  upsertHost
+  updateConfig
 } from "../core/store";
 import { AnimationMode, HandoffMode, HostProfile, SshKeyInfo } from "../core/types";
+import { checkRemoteVersion, performSelfUpdate } from "../core/updater";
 import { t } from "../i18n";
 import { playStartupAnimation } from "../ui/animations";
 import { renderBannerLines } from "../ui/banner";
@@ -66,13 +72,108 @@ function clearAndHome(): void {
   process.stdout.write("\x1b[H\x1b[2J");
 }
 
+function askYesNo(promptText: string): Promise<boolean> {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
+  return new Promise((resolve) => {
+    rl.question(promptText, (answer) => {
+      rl.close();
+      const clean = answer.trim().toLowerCase();
+      if (clean === "" || clean === "y" || clean === "yes" || clean === "e" || clean === "evet") {
+        resolve(true);
+      } else {
+        resolve(false);
+      }
+    });
+  });
+}
+
+async function runFirstTimeSetupIfNeeded(): Promise<string | null> {
+  const cfg = getConfig();
+  if (cfg.firstRunCompleted) {
+    // Non-blocking background version check if autoCheckUpdates is enabled
+    if (cfg.autoCheckUpdates) {
+      try {
+        const up = await checkRemoteVersion(1800);
+        if (up.updateAvailable && up.latestVersion) {
+          return cfg.lang === "tr"
+            ? `Yeni surum mevcut: v${up.latestVersion} (Ayarlar [4] -> [U] ile guncelleyin)`
+            : `New version available: v${up.latestVersion} (Update via Settings [4] -> [U])`;
+        }
+      } catch {
+        // Ignore offline state
+      }
+    }
+    return null;
+  }
+
+  const dict = t(cfg.lang);
+  process.stdout.write(horizontalLine(74, "=") + "\n");
+  process.stdout.write(` ${theme.accentBold(dict.firstRunHeader)}\n`);
+  process.stdout.write(horizontalLine(74, "=") + "\n");
+
+  // 1. Check GitHub repo for latest version on first run
+  process.stdout.write(` ${theme.infoTag()} ${dict.checkingForUpdates}\n`);
+  const verCheck = await checkRemoteVersion(3000);
+  if (verCheck.updateAvailable && verCheck.latestVersion) {
+    process.stdout.write(
+      ` ${theme.warnTag()} ${
+        cfg.lang === "tr"
+          ? `Yeni surum bulundu (v${verCheck.latestVersion}). Otomatik guncelleniyor...`
+          : `Newer version found (v${verCheck.latestVersion}). Updating automatically...`
+      }\n`
+    );
+    const upRes = await performSelfUpdate();
+    process.stdout.write(
+      ` ${upRes.success ? theme.okTag() : theme.warnTag()} ${upRes.message}\n`
+    );
+  } else {
+    process.stdout.write(
+      ` ${theme.okTag()} ${
+        cfg.lang === "tr"
+          ? `MSSH en guncel surumde (v${MSSH_VERSION}).`
+          : `MSSH is up to date (v${MSSH_VERSION}).`
+      }\n`
+    );
+  }
+
+  // 2. Ask to scan and import previous SSH connections
+  const wantsImport = await askYesNo(`\n ${theme.accent("[?]")} ${dict.firstRunPrompt}`);
+  let summaryMsg: string | null = null;
+
+  if (wantsImport) {
+    process.stdout.write(` ${theme.infoTag()} ${dict.scanningPreviousConnections}\n`);
+    const res = importDiscoveredConnections();
+    if (res.imported > 0) {
+      for (const item of res.items.slice(0, 12)) {
+        process.stdout.write(
+          `   ${theme.okTag()} ${theme.accentBold(item.alias)} -> ${item.user}@${item.hostname}:${item.port} ${theme.muted(
+            `[${item.source}]`
+          )}\n`
+        );
+      }
+      summaryMsg = `${dict.importedPreviousConnections}: +${res.imported} (${res.totalDiscovered} ${
+        cfg.lang === "tr" ? "bulundu" : "discovered"
+      })`;
+      process.stdout.write(` ${theme.okTag()} ${summaryMsg}\n`);
+    } else {
+      summaryMsg = dict.noPreviousConnectionsFound;
+      process.stdout.write(` ${theme.infoTag()} ${summaryMsg}\n`);
+    }
+  }
+
+  updateConfig({ firstRunCompleted: true });
+  return summaryMsg;
+}
+
 export async function startInteractiveDashboard(): Promise<void> {
   const initialCfg = getConfig();
   const initialHosts = loadAllHosts();
   const initialKeys = discoverSshKeys();
   const sshVersion = detectOpenSshVersion();
 
-  // Play the startup emblem animation on standard screen if enabled, then enter TUI
   await playStartupAnimation(
     {
       version: MSSH_VERSION,
@@ -92,6 +193,9 @@ export async function startInteractiveDashboard(): Promise<void> {
     return;
   }
 
+  const onboardingNote = await runFirstTimeSetupIfNeeded();
+  const postSetupCfg = getConfig();
+
   const state: DashboardState = {
     tab: "hosts",
     selectedHostIdx: 0,
@@ -99,8 +203,8 @@ export async function startInteractiveDashboard(): Promise<void> {
     searchMode: false,
     searchQuery: "",
     selectedGroup: "ALL",
-    statusMessage: t(initialCfg.lang).statusReady,
-    statusType: "info"
+    statusMessage: onboardingNote || t(postSetupCfg.lang).statusReady,
+    statusType: onboardingNote ? "ok" : "info"
   };
 
   let inModalWizard = false;
@@ -206,7 +310,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         : state.tab === "sync"
         ? dict.hintSyncBar
         : dict.hintSettingsBar;
-    out.push(` ${theme.accentBold("KEYS:")} ${theme.muted(truncateVisible(hintBar, cols - 8))}`);
+    out.push(` ${theme.accentBold("MENU:")} ${theme.muted(truncateVisible(hintBar, cols - 8))}`);
 
     clearAndHome();
     process.stdout.write(out.join("\n"));
@@ -241,6 +345,47 @@ export async function startInteractiveDashboard(): Promise<void> {
     }
     leaveAltScreen();
     process.exit(code);
+  };
+
+  const triggerLanNetworkScan = async (): Promise<void> => {
+    const cfg = getConfig();
+    const dict = t(cfg.lang);
+    const subnets = detectLocalSubnets();
+    const subnetLabel = subnets.length > 0 ? subnets[0].cidrBase : "LAN /24";
+    state.statusMessage = `${dict.scanningLanNetwork} (${subnetLabel})`;
+    state.statusType = "info";
+    renderFrame();
+
+    const found = await scanNetworkForSshServers({
+      onProgress: (scanned, total, count) => {
+        state.statusMessage = `${dict.scanningLanNetwork} [${scanned}/${total} IP | +${count} SSH]`;
+        renderFrame();
+      }
+    });
+    const added = importScannedLanHosts(found, cfg.defaultUser);
+    state.statusMessage = `${dict.lanScanCompleted}: ${found.length} SSH ${
+      cfg.lang === "tr" ? "bulundu" : "found"
+    }, +${added} ${cfg.lang === "tr" ? "yeni eklendi" : "new added"}`;
+    state.statusType = found.length > 0 ? "ok" : "warn";
+    renderFrame();
+  };
+
+  const triggerHistoryDiscovery = (): void => {
+    const cfg = getConfig();
+    const dict = t(cfg.lang);
+    const res = importDiscoveredConnections();
+    if (res.imported > 0) {
+      state.statusMessage = `${dict.importedPreviousConnections}: +${res.imported} (${res.totalDiscovered} ${
+        cfg.lang === "tr" ? "bulundu" : "found"
+      })`;
+      state.statusType = "ok";
+    } else {
+      state.statusMessage = `${dict.noPreviousConnectionsFound} (${res.totalDiscovered} ${
+        cfg.lang === "tr" ? "mevcut kayit" : "already in list"
+      })`;
+      state.statusType = "info";
+    }
+    renderFrame();
   };
 
   // Enter full-screen TUI mode
@@ -363,7 +508,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         return;
       }
 
-      // Connect (Inline Zero-Residency Handoff)
+      // Connect (Inline Direct Handoff)
       if (key === "\r" || key === "\n") {
         const target = hosts[state.selectedHostIdx];
         if (!target) return;
@@ -427,21 +572,33 @@ export async function startInteractiveDashboard(): Promise<void> {
         return;
       }
 
-      // Test Host Pre-Flight Diagnostics
+      // Scan LAN Network for SSH servers
+      if (key === "n" || key === "N") {
+        await triggerLanNetworkScan();
+        return;
+      }
+
+      // Import previous SSH connections
+      if (key === "i" || key === "I") {
+        triggerHistoryDiscovery();
+        return;
+      }
+
+      // Test Host Connection
       if (key === "t" || key === "T") {
         const target = hosts[state.selectedHostIdx];
         if (!target) return;
-        state.statusMessage = `Testing TCP & SSH config for '${target.alias}' (${target.hostname}:${target.port})...`;
+        state.statusMessage = `Testing '${target.alias}' (${target.hostname}:${target.port})...`;
         state.statusType = "info";
         renderFrame();
         const diag = await testHostConnection(target, 3500);
         if (diag.tcpReachable && diag.errors.length === 0) {
-          state.statusMessage = `[PASS] ${target.alias} -> ${diag.resolvedIp || target.hostname}:${target.port} reachable (${diag.latencyMs}ms) | Key: ${
-            diag.keyPermissionsOk ? "SECURE" : "WARN"
+          state.statusMessage = `[OK] ${target.alias} -> ${diag.resolvedIp || target.hostname}:${target.port} (${diag.latencyMs}ms) | Key: ${
+            diag.keyPermissionsOk ? "OK" : "WARN"
           }`;
           state.statusType = "ok";
         } else {
-          state.statusMessage = `[FAIL] ${target.alias}: ${diag.errors.join("; ") || diag.warnings.join("; ")}`;
+          state.statusMessage = `[ERR] ${target.alias}: ${diag.errors.join("; ") || diag.warnings.join("; ")}`;
           state.statusType = "err";
         }
         renderFrame();
@@ -480,7 +637,7 @@ export async function startInteractiveDashboard(): Promise<void> {
           state.statusType = res.success ? "ok" : "err";
         } else {
           const reports = fixAllDiscoveredKeyPermissions();
-          state.statusMessage = `${dict.keyPermissionsFixed} (${reports.length} keys processed)`;
+          state.statusMessage = `${dict.keyPermissionsFixed} (${reports.length})`;
           state.statusType = "ok";
         }
         renderFrame();
@@ -491,8 +648,8 @@ export async function startInteractiveDashboard(): Promise<void> {
         if (targetKey && targetKey.publicKeyContent) {
           const copied = copyPublicKeyToClipboard(targetKey.publicKeyContent);
           state.statusMessage = copied
-            ? `Public key '${targetKey.name}.pub' copied to system clipboard.`
-            : `Clipboard utility unavailable; view public key in inspector panel.`;
+            ? `Public key '${targetKey.name}.pub' copied to clipboard.`
+            : `Clipboard utility unavailable; view public key on the right panel.`;
           state.statusType = copied ? "ok" : "warn";
           renderFrame();
         }
@@ -520,32 +677,28 @@ export async function startInteractiveDashboard(): Promise<void> {
       }
     }
 
-    // SYNC Tab Actions
+    // SCAN & SYNC Tab Actions
     if (state.tab === "sync") {
       if (key === "s" || key === "S") {
         const hosts = loadAllHosts();
         const targetPath = syncToSshConfig(hosts);
-        state.statusMessage = `${dict.syncCompleted}: ${targetPath} (${hosts.length} hosts)`;
+        state.statusMessage = `${dict.syncCompleted}: ${targetPath} (${hosts.length})`;
         state.statusType = "ok";
         renderFrame();
         return;
       }
       if (key === "i" || key === "I") {
-        const discovered = parseSshConfigFile();
-        let count = 0;
-        for (const h of discovered) {
-          upsertHost(h);
-          count++;
-        }
-        state.statusMessage = `${dict.importCompleted} (${count} hosts imported)`;
-        state.statusType = "ok";
-        renderFrame();
+        triggerHistoryDiscovery();
+        return;
+      }
+      if (key === "n" || key === "N") {
+        await triggerLanNetworkScan();
         return;
       }
       if (key === "b" || key === "B") {
         const backupPath = path.join(getMsshHome(), "mssh-backup.json");
         const count = exportProfilesToFile(backupPath);
-        state.statusMessage = `Exported ${count} hosts to ${backupPath}`;
+        state.statusMessage = `Backup saved (${count} hosts): ${backupPath}`;
         state.statusType = "ok";
         renderFrame();
         return;
@@ -554,11 +707,21 @@ export async function startInteractiveDashboard(): Promise<void> {
 
     // SETTINGS Tab Actions
     if (state.tab === "settings") {
+      if (key === "u" || key === "U") {
+        state.statusMessage = dict.updatingFromGithub;
+        state.statusType = "info";
+        renderFrame();
+        const res = await performSelfUpdate();
+        state.statusMessage = res.message;
+        state.statusType = res.success ? "ok" : "err";
+        renderFrame();
+        return;
+      }
       if (key === "l" || key === "L") {
         const nextLang = cfg.lang === "tr" ? "en" : "tr";
         updateConfig({ lang: nextLang });
         state.statusMessage =
-          nextLang === "tr" ? "Arayuz dili Turkce (TR) olarak ayarlandi." : "Interface language set to English (EN).";
+          nextLang === "tr" ? "Dil Turkce (TR) olarak ayarlandi." : "Language set to English (EN).";
         state.statusType = "ok";
         renderFrame();
         return;
@@ -566,7 +729,10 @@ export async function startInteractiveDashboard(): Promise<void> {
       if (key === "m" || key === "M") {
         const nextMode: HandoffMode = cfg.handoffMode === "inline" ? "window" : "inline";
         updateConfig({ handoffMode: nextMode });
-        state.statusMessage = `Default handoff mode switched to: ${nextMode.toUpperCase()}`;
+        state.statusMessage =
+          cfg.lang === "tr"
+            ? `Varsayilan baglanti modu: ${nextMode === "inline" ? "Mevcut Terminal" : "Yeni Pencere"}`
+            : `Default connection mode: ${nextMode === "inline" ? "Current Terminal" : "New Window"}`;
         state.statusType = "ok";
         renderFrame();
         return;
@@ -575,7 +741,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         const modes: AnimationMode[] = ["on", "fast", "off"];
         const nextAnim = modes[(modes.indexOf(cfg.animations) + 1) % modes.length];
         updateConfig({ animations: nextAnim });
-        state.statusMessage = `Terminal animations mode set to: ${nextAnim.toUpperCase()}`;
+        state.statusMessage = `Animations: ${nextAnim.toUpperCase()}`;
         state.statusType = "ok";
         renderFrame();
         return;
@@ -588,7 +754,7 @@ export async function startInteractiveDashboard(): Promise<void> {
             allowRemoteExec: nextAllow
           }
         });
-        state.statusMessage = `MCP AI Remote Command Execution set to: ${nextAllow ? "ENABLED" : "DISABLED"}`;
+        state.statusMessage = `MCP Remote Command Execution: ${nextAllow ? "ON" : "OFF"}`;
         state.statusType = nextAllow ? "ok" : "warn";
         renderFrame();
         return;
@@ -611,7 +777,7 @@ function renderHostsTab(
   const searchBox = state.searchMode
     ? theme.highlight(`[SEARCH: ${state.searchQuery}_]`)
     : state.searchQuery
-    ? theme.accent(`[FILTER: "${state.searchQuery}" (ESC to clear)]`)
+    ? theme.accent(`[FILTER: "${state.searchQuery}" (ESC)]`)
     : theme.muted(`[/: ${dict.searchPlaceholder}]`);
   const groupPill = `${theme.muted(dict.filterGroup + ":")} ${theme.accentBold(`[${state.selectedGroup}]`)}`;
   out.push(` ${groupPill}   ${searchBox}`);
@@ -624,7 +790,7 @@ function renderHostsTab(
 
   // Build Left Column (Host List)
   const leftLines: string[] = [];
-  const headerLeft = ` ${"ALIAS".padEnd(15, " ")} ${"TARGET".padEnd(leftWidth - 25, " ")} ${"GRP".padEnd(6, " ")}`;
+  const headerLeft = ` ${"NAME".padEnd(15, " ")} ${"ADDRESS".padEnd(leftWidth - 25, " ")} ${"GRP".padEnd(6, " ")}`;
   leftLines.push(theme.muted(truncateVisible(headerLeft, leftWidth)));
 
   if (hosts.length === 0) {
@@ -658,13 +824,13 @@ function renderHostsTab(
     });
   }
 
-  // Build Right Column (Host Inspector)
+  // Build Right Column (Selected Host Details)
   const rightLines: string[] = [];
   rightLines.push(theme.accentBold(truncateVisible(dict.hostInspector, rightWidth)));
 
   if (selectedHost) {
     const kv = (label: string, value: string) =>
-      `${theme.muted(label.padEnd(20, " "))}: ${truncateVisible(value, rightWidth - 23)}`;
+      `${theme.muted(label.padEnd(18, " "))}: ${truncateVisible(value, rightWidth - 21)}`;
 
     rightLines.push(kv(dict.fieldAlias, theme.accentBold(selectedHost.alias)));
     rightLines.push(kv(dict.fieldHostname, theme.white(selectedHost.hostname)));
@@ -700,7 +866,7 @@ function renderHostsTab(
     rightLines.push(
       kv(
         dict.fieldAllowMcpExec,
-        selectedHost.allowMcpExec !== false ? theme.success("ALLOWED") : theme.danger("BLOCKED")
+        selectedHost.allowMcpExec !== false ? theme.success("ON") : theme.danger("OFF")
       )
     );
     rightLines.push(
@@ -742,7 +908,7 @@ function renderKeysTab(
   const rightWidth = Math.max(38, cols - leftWidth - 5);
 
   const leftLines: string[] = [];
-  leftLines.push(theme.muted(` ${"KEY NAME".padEnd(20, " ")} ${"TYPE".padEnd(9, " ")} STATUS`));
+  leftLines.push(theme.muted(` ${"KEY NAME".padEnd(20, " ")} ${"TYPE".padEnd(9, " ")} PERM`));
 
   if (keys.length === 0) {
     leftLines.push("");
@@ -750,7 +916,7 @@ function renderKeysTab(
   } else {
     keys.slice(0, bodyHeight - 1).forEach((k, idx) => {
       const isSelected = idx === state.selectedKeyIdx;
-      const permStr = k.permissionsSecure ? "[SECURE]" : "[OPEN!]";
+      const permStr = k.permissionsSecure ? "[OK]" : "[FIX]";
       const line = `${isSelected ? ">" : " "} ${truncateVisible(k.name, 19).padEnd(20, " ")} ${k.type.padEnd(
         9,
         " "
@@ -767,33 +933,32 @@ function renderKeysTab(
 
   const rightLines: string[] = [];
   const selectedKey = keys[state.selectedKeyIdx];
-  rightLines.push(theme.accentBold("SSH KEY INSPECTOR & PERMISSIONS"));
+  rightLines.push(theme.accentBold(lang === "tr" ? "SSH ANAHTAR BILGILERI" : "SSH KEY DETAILS"));
 
   if (selectedKey) {
-    rightLines.push(`${theme.muted("Key Name       ")}: ${theme.accentBold(selectedKey.name)}`);
-    rightLines.push(`${theme.muted("Algorithm      ")}: ${theme.white(selectedKey.type)}`);
+    rightLines.push(`${theme.muted("Name           ")}: ${theme.accentBold(selectedKey.name)}`);
+    rightLines.push(`${theme.muted("Type           ")}: ${theme.white(selectedKey.type)}`);
     rightLines.push(`${theme.muted("Private Key    ")}: ${selectedKey.privateKeyPath}`);
     rightLines.push(
-      `${theme.muted("Public Key     ")}: ${selectedKey.publicKeyPath || "Not found (.pub missing)"}`
+      `${theme.muted("Public Key     ")}: ${selectedKey.publicKeyPath || "-"}`
     );
     rightLines.push(
-      `${theme.muted("OS Permissions ")}: ${
+      `${theme.muted("Permissions    ")}: ${
         selectedKey.permissionsSecure
           ? `${theme.okTag()} ${selectedKey.permissionDetail}`
-          : `${theme.warnTag()} ${selectedKey.permissionDetail} (Press [F] to repair)`
+          : `${theme.warnTag()} ${selectedKey.permissionDetail} ([F] Fix)`
       }`
     );
     rightLines.push(
-      `${theme.muted("Fingerprint    ")}: ${theme.secondary(selectedKey.fingerprint || "N/A")}`
+      `${theme.muted("Fingerprint    ")}: ${theme.secondary(selectedKey.fingerprint || "-")}`
     );
     rightLines.push(`${theme.muted("Comment        ")}: ${selectedKey.comment || "-"}`);
     rightLines.push("");
-    rightLines.push(theme.accentBold("PUBLIC KEY (.PUB) PREVIEW:"));
+    rightLines.push(theme.accentBold("PUBLIC KEY (.PUB):"));
     if (selectedKey.publicKeyContent) {
-      const pub = selectedKey.publicKeyContent;
-      rightLines.push(theme.muted(truncateVisible(pub, rightWidth)));
+      rightLines.push(theme.muted(truncateVisible(selectedKey.publicKeyContent, rightWidth)));
     } else {
-      rightLines.push(theme.muted("No public key content available."));
+      rightLines.push(theme.muted("-"));
     }
   }
 
@@ -812,28 +977,54 @@ function renderSyncTab(
   lang: "tr" | "en"
 ): void {
   const sshCfgPath = getSshConfigPath();
+  const subnets = detectLocalSubnets();
+  const subnetStr = subnets.map((s) => `${s.cidrBase} (${s.interfaceName})`).join(", ") || "N/A";
   const lines: string[] = [];
   lines.push(
-    ` ${theme.accentBold("OPENSSH CONFIG SYNCHRONIZATION")} ${theme.muted("->")} ${theme.white(sshCfgPath)}`
-  );
-  lines.push(
-    ` ${theme.muted(
+    ` ${theme.accentBold(
       lang === "tr"
-        ? "MSSH profilleri ~/.ssh/config dosyasina senkronize edilerek dogal 'ssh <alias>' ve VS Code Remote-SSH ile uyumlu calisir."
-        : "MSSH profiles synchronize cleanly into ~/.ssh/config so native 'ssh <alias>', scp, and VS Code Remote-SSH work out of the box."
+        ? "OTOMATIK SSH TARAMA & ~/.ssh/config SENKRONIZASYONU"
+        : "AUTOMATIC SSH DISCOVERY, LAN SCAN & ~/.ssh/config SYNC"
     )}`
   );
   lines.push(horizontalLine(cols, "-"));
+  lines.push(
+    `   ${theme.white("[I]")} ${
+      lang === "tr"
+        ? "Onceki SSH Baglantilarini Tara (Shell gecmisi, ~/.ssh/config, known_hosts, PuTTY)"
+        : "Scan & Import Previous SSH Connections (Shell history, ~/.ssh/config, known_hosts, PuTTY)"
+    }`
+  );
+  lines.push(
+    `   ${theme.white("[N]")} ${
+      lang === "tr"
+        ? `Yerel Agdaki (LAN) Acik SSH Sunucularini Tara [Aktif Ag: ${subnetStr}]`
+        : `Scan Local Network (LAN) for Active SSH Servers [Detected: ${subnetStr}]`
+    }`
+  );
+  lines.push(
+    `   ${theme.white("[S]")} ${
+      lang === "tr"
+        ? `Sunucu Listesini ~/.ssh/config Dosyasina Kaydet (${sshCfgPath})`
+        : `Save Host List to ~/.ssh/config (${sshCfgPath})`
+    }`
+  );
+  lines.push(
+    `   ${theme.white("[B]")} ${
+      lang === "tr"
+        ? "Tum Sunucu Listesini JSON Olarak Yedekle (~/.mssh/mssh-backup.json)"
+        : "Export Host List Backup to JSON (~/.mssh/mssh-backup.json)"
+    }`
+  );
+  lines.push(horizontalLine(cols, "-"));
 
-  if (hosts.length === 0) {
-    lines.push(` ${theme.infoTag()} No MSSH hosts registered yet. Press [I] to import existing hosts from ~/.ssh/config.`);
-  } else {
+  if (hosts.length > 0) {
     const preview = hosts
-      .slice(0, 4)
+      .slice(0, 3)
       .map(formatHostToSshConfigBlock)
       .join("\n\n")
       .split("\n");
-    for (const pLine of preview.slice(0, bodyHeight - 4)) {
+    for (const pLine of preview.slice(0, Math.max(1, bodyHeight - lines.length))) {
       lines.push(`   ${theme.secondary(truncateVisible(pLine, cols - 6))}`);
     }
   }
@@ -846,36 +1037,43 @@ function renderSyncTab(
 
 function renderSettingsTab(out: string[], cols: number, bodyHeight: number): void {
   const cfg = getConfig();
+  const isTr = cfg.lang === "tr";
   const lines: string[] = [];
-  lines.push(` ${theme.accentBold("MSSH RUNTIME CONFIGURATION & MCP AI SERVER POLICY")}`);
+  lines.push(` ${theme.accentBold(isTr ? "MSSH AYARLARI & GUNCELLEME" : "MSSH SETTINGS & SELF-UPDATE")}`);
   lines.push(horizontalLine(cols, "-"));
   lines.push(
-    `   ${theme.white("[L]")} Language / Dil                  : ${theme.accentBold(
+    `   ${theme.white("[U]")} ${
+      isTr ? "GitHub Deposundan Kendini Guncelle" : "Self-Update from GitHub Repository"
+    } : ${theme.accentBold(`v${MSSH_VERSION} (https://github.com/djtvyutube/Mssh)`)}`
+  );
+  lines.push(
+    `   ${theme.white("[L]")} ${isTr ? "Arayuz Dili / Language            " : "Interface Language                "} : ${theme.accentBold(
       cfg.lang === "tr" ? "TURKCE (TR)" : "ENGLISH (EN)"
     )}`
   );
   lines.push(
-    `   ${theme.white("[M]")} Default Connection Handoff Mode : ${theme.accentBold(
+    `   ${theme.white("[M]")} ${isTr ? "Baglanti Acilis Modu              " : "Connection Launch Mode            "} : ${theme.accentBold(
       cfg.handoffMode === "inline"
-        ? "INLINE (Zero-Residency 0 MB RAM Direct Handoff)"
-        : "WINDOW (Detached OS Terminal Window)"
+        ? isTr
+          ? "Mevcut Terminal (MSSH kapanir, SSH acilir)"
+          : "Current Terminal (MSSH exits, native SSH runs)"
+        : isTr
+        ? "Yeni Terminal Penceresi"
+        : "New Terminal Window"
     )}`
   );
   lines.push(
-    `   ${theme.white("[A]")} Startup & Handoff Animations    : ${theme.accentBold(
+    `   ${theme.white("[A]")} ${isTr ? "Acilis Animasyonlari              " : "Startup Animations                "} : ${theme.accentBold(
       cfg.animations.toUpperCase()
     )}`
   );
   lines.push(
-    `   ${theme.white("[X]")} MCP AI Remote Command Execution : ${
-      cfg.mcpPolicy.allowRemoteExec
-        ? theme.success("ENABLED (Authorized hosts allow AI command exec)")
-        : theme.warning("DISABLED (AI can manage & launch windows only)")
+    `   ${theme.white("[X]")} ${isTr ? "MCP AI Uzak Komut Calistirma Izni " : "MCP AI Remote Command Execution   "} : ${
+      cfg.mcpPolicy.allowRemoteExec ? theme.success("ON") : theme.warning("OFF")
     }`
   );
   lines.push("");
-  lines.push(` ${theme.accentBold("MODEL CONTEXT PROTOCOL (MCP) CLIENT CONFIGURATION:")}`);
-  lines.push(`   ${theme.muted('Add to claude_desktop_config.json / Cursor / Antigravity MCP settings:')}`);
+  lines.push(` ${theme.accentBold("MCP AI CONFIGURATION (Claude / Cursor / Antigravity):")}`);
   lines.push(`   ${theme.secondary('{ "mcpServers": { "mssh": { "command": "mssh", "args": ["mcp"] } } }')}`);
 
   while (lines.length < bodyHeight) {
@@ -885,29 +1083,27 @@ function renderSettingsTab(out: string[], cols: number, bodyHeight: number): voi
 }
 
 function renderHelpTab(out: string[], cols: number, bodyHeight: number, lang: "tr" | "en"): void {
+  const isTr = lang === "tr";
   const lines: string[] = [];
   lines.push(
     ` ${theme.accentBold(
-      lang === "tr" ? "MSSH KLAVYE KISAYOLLARI VE CLI KOMUT REHBERI" : "MSSH KEYBOARD SHORTCUTS & CLI QUICK REFERENCE"
+      isTr ? "KLAVYE KISAYOLLARI VE KOMUTLAR" : "KEYBOARD SHORTCUTS & CLI COMMANDS"
     )}`
   );
   lines.push(horizontalLine(cols, "-"));
-  lines.push(`   ${theme.accentBold("TUI HOTKEYS:")}`);
-  lines.push(`   ${theme.white("Enter      ")} : Connect via native OpenSSH and terminate MSSH (0 MB RAM)`);
-  lines.push(`   ${theme.white("W          ")} : Open SSH connection in a new OS terminal window and exit MSSH`);
-  lines.push(`   ${theme.white("/          ")} : Live fuzzy search across alias, IP, username, group, and tags`);
-  lines.push(`   ${theme.white("G          ")} : Cycle group filter (ALL / PROD / STAGING / DEV)`);
-  lines.push(`   ${theme.white("A / E / D  ")} : Add new host / Edit selected host / Delete selected host`);
-  lines.push(`   ${theme.white("T          ")} : Run TCP socket latency & SSH key permission diagnostics`);
-  lines.push(`   ${theme.white("1-4 / Tab  ")} : Switch between Hosts, SSH Keys, Config Sync, and Settings`);
+  lines.push(`   ${theme.white("Enter      ")} : ${isTr ? "Secili sunucuya baglan ve MSSH'i kapat" : "Connect to selected host and close MSSH"}`);
+  lines.push(`   ${theme.white("W          ")} : ${isTr ? "Yeni pencerede SSH baglantisi ac ve MSSH'i kapat" : "Open SSH connection in a new window and close MSSH"}`);
+  lines.push(`   ${theme.white("N          ")} : ${isTr ? "Yerel agdaki (LAN) acik SSH sunucularini otomatik tara" : "Automatically scan local network (LAN) for SSH servers"}`);
+  lines.push(`   ${theme.white("I          ")} : ${isTr ? "Bilgisayardaki onceki SSH baglantilarini tara ve ekle" : "Scan and import previous SSH connections on this machine"}`);
+  lines.push(`   ${theme.white("U (Ayarlar)")} : ${isTr ? "GitHub deposundan en guncel surumu indir ve kur" : "Self-update MSSH to the latest version from GitHub"}`);
+  lines.push(`   ${theme.white("A / E / D  ")} : ${isTr ? "Sunucu Ekle (A) / Duzenle (E) / Sil (D)" : "Add Host (A) / Edit Host (E) / Delete Host (D)"}`);
+  lines.push(`   ${theme.white("T          ")} : ${isTr ? "Secili sunucu baglanti ve gecikme testi" : "Test host connection and latency"}`);
   lines.push("");
-  lines.push(`   ${theme.accentBold("DIRECT CLI COMMANDS:")}`);
-  lines.push(`   ${theme.secondary("mssh <alias> [-w]              ")} : Instant connection handoff to <alias>`);
-  lines.push(`   ${theme.secondary("mssh add <alias> --host <ip>   ")} : Register host directly from command line`);
-  lines.push(`   ${theme.secondary("mssh ls [--group PROD] [--json]")} : List configured servers in ASCII table or JSON`);
-  lines.push(`   ${theme.secondary("mssh key ls | gen | fix | copy ")} : Full SSH key lifecycle & permission repair`);
-  lines.push(`   ${theme.secondary("mssh mcp | mssh mcp-config     ")} : Start MCP AI server or print client JSON`);
-  lines.push(`   ${theme.secondary("mssh doctor                    ")} : Run full cross-platform system health check`);
+  lines.push(`   ${theme.accentBold("CLI:")}`);
+  lines.push(`   ${theme.secondary("mssh <alias> [-w]        ")} : ${isTr ? "Dogrudan sunucuya baglan" : "Connect directly to host"}`);
+  lines.push(`   ${theme.secondary("mssh scan [--add]        ")} : ${isTr ? "Agdaki SSH sunucularini tara" : "Scan local network for SSH servers"}`);
+  lines.push(`   ${theme.secondary("mssh discover            ")} : ${isTr ? "Onceki SSH baglantilarini ice aktar" : "Import previous SSH connections"}`);
+  lines.push(`   ${theme.secondary("mssh update              ")} : ${isTr ? "GitHub uzerinden kendini guncelle" : "Self-update from GitHub"}`);
 
   while (lines.length < bodyHeight) {
     lines.push("");

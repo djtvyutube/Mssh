@@ -1,45 +1,215 @@
-# MSSH // Zero-Residency Cross-Platform SSH Orchestrator, TUI & MCP Server
+# MSSH - Cross-Platform SSH Connection Menu, Key Manager & MCP Server
 
 ```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗   |  MSSH // v1.0.0 - ZERO-RESIDENCY SSH ORCHESTRATOR
-  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║   |  PLATFORM : WINDOWS 10/11/SERVER & ALL LINUX DISTROS
-  ██╔████╔██║ ███████╗ ███████╗ ███████║   |  ENGINE   : Native OpenSSH Client Handoff
-  ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║   |  PROTOCOL : Model Context Protocol (MCP) Ready
-  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║   |  HANDOFF  : Direct Process Exec [0 MB RAM Overhead]
-  ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝   +--========================================================
+  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.0 - SSH CONNECTION MENU
+  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SYSTEM    : Windows 10 / 11 / Server & All Linux Distros
+  ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [READY]
+  ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  SAVED     : Hosts & SSH Keys
+  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MODE      : Current Terminal / New Window
+  ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝  +----------------------------------------------------------
 ```
 
-**[English](#english-documentation) | [Türkçe](#türkçe-dokümantasyon)**
+**Language / Dil:** **English (Current)** | **[Türkçe Dokümantasyon (README.tr.md)](README.tr.md)**
 
 ---
 
-## English Documentation
+## Overview
 
-**Mssh** (`https://github.com/djtvyutube/Mssh`) is a cross-platform command-line library, interactive terminal interface (TUI), SSH key manager, and Model Context Protocol (MCP) server for **Windows 10, Windows 11, Windows Server, and Linux**.
+**Mssh** (`https://github.com/djtvyutube/Mssh`) is a command-line tool and interactive terminal menu for **Windows 10, Windows 11, Windows Server, and Linux**. It is built for anyone managing multiple SSH servers who does not want to maintain separate `.bat` or `.sh` files or type long `ssh` commands manually every time.
 
-It eliminates ad-hoc `.bat` / `.sh` scripts and repetitive manual `ssh` flags while maintaining a strict **Zero-Residency** boundary: `mssh` never acts as a middleman proxy during your active SSH session. Once you select a host, `mssh` hands terminal control directly to the operating system's native OpenSSH client (`ssh` / `ssh.exe`) and terminates completely (`0 MB` RAM overhead, zero signal/keystroke interference).
+### Key Features
 
-### Core Capabilities
-
-1. **Zero-Residency Native OpenSSH Handoff**:
-   - **Inline Mode (Default)**: The OS wrapper (`bin/mssh` on Linux/POSIX, `bin/mssh.cmd` on Windows) runs the Mssh interface, receives the resolved argument vector, terminates the Node.js process completely, and invokes native `ssh` (`exec ssh "$@"` on POSIX; direct console execution on Windows).
-   - **Detached Window Mode (`-w` / `--window` or `[W]` in TUI)**: Spawns a dedicated OS terminal window/tab (`wt.exe`, `cmd.exe`, `gnome-terminal`, `konsole`, `kitty`, `alacritty`, `xfce4-terminal`, `xterm`, `tmux`) connected to the target server and immediately closes `mssh`.
-2. **Full-Screen Interactive TUI (`mssh`)**:
-   - Instant fuzzy search (`/`), group filtering (`ALL`, `PROD`, `STAGING`, `DEV`), live host inspector, interactive host creation/editing wizards, TCP socket latency probes (`[T]`), and bilingual runtime switch (`TR` / `EN`).
-3. **Complete SSH Key Lifecycle & Automatic Permission Repair**:
-   - Discovers keys in `~/.ssh/`, generates new `ed25519` / `rsa-4096` / `ecdsa` keys via `ssh-keygen`, repairs overly open key permissions automatically on **Windows (`icacls` SID-safe ACL lockdown)** and **Linux (`chmod 700/600`)**, and deploys public keys (`ssh-copy-id` equivalent that works natively on Windows and Linux).
-4. **Non-Destructive `~/.ssh/config` Synchronization**:
-   - Synchronizes all registered hosts inside `# --- BEGIN MSSH MANAGED BLOCK ---` in `~/.ssh/config` so native `ssh <alias>`, `scp`, `sftp`, and VS Code Remote-SSH work seamlessly alongside `mssh`.
-   - Imports existing unmanaged hosts from `~/.ssh/config` with a single command (`mssh sync --import`).
-5. **Model Context Protocol (MCP) Server (`mssh mcp`)**:
-   - Allows AI assistants (Claude Desktop, Cursor, Antigravity, Windsurf) to list servers, inspect configurations, test TCP/SSH connectivity, launch terminal sessions for the user, and execute commands on authorized hosts under strict security policies.
+- **Closes Completely After Connecting**: `mssh` does not implement a custom SSH protocol proxy and does not stay open in the background during your SSH session. As soon as you choose a server, `mssh` hands the connection over to the operating system's native OpenSSH client (`ssh` / `ssh.exe`) and closes itself completely.
+- **First-Launch Automatic SSH Import**: When opened for the first time, `mssh` checks the GitHub repository for updates and asks if you want to import your previous SSH connections. If confirmed, it automatically scans `~/.ssh/config`, `~/.ssh/known_hosts`, shell histories (PowerShell, Bash, Zsh, Fish), and Windows PuTTY sessions, and adds them to your list.
+- **Automatic Local Network (LAN) SSH Scanner**: Scans your active local network subnet (`/24`) in parallel to find machines with an open SSH port (`22` or custom port), reads their SSH service banner and hostname, and adds them to your server list (`[N]` in menu or `mssh scan --add`).
+- **Self-Update from Settings or CLI**: Updates itself directly from `https://github.com/djtvyutube/Mssh` by pressing `[U]` in the Settings tab (`4:SETTINGS`) or running `mssh update`.
+- **Automatic OS Language Detection (`EN` / `TR`)**: Automatically detects your operating system's language at startup and switches between English and Turkish. You can also toggle the language anytime with `[L]` in Settings or `mssh config set lang en|tr`.
+- **SSH Key Management & Permission Repair**: Lists keys in `~/.ssh/`, generates new `ed25519` / `rsa` / `ecdsa` keys via `ssh-keygen`, fixes file permission errors on Windows (`icacls`) and Linux (`chmod 600`), and uploads public keys to remote servers (`mssh key deploy`).
+- **Model Context Protocol (MCP) Support**: Includes a built-in MCP server (`mssh mcp`) so AI tools can list hosts, scan the network, test connections, open SSH terminal windows for you, and run commands on permitted servers.
 
 ---
 
-### Installation (Global `mssh` Command)
+## 1. Prerequisites (Install Git and Node.js First)
 
-#### Windows 10, Windows 11, and Windows Server
-Clone the repository and run the automated installer in PowerShell or CMD:
+Before installing `mssh`, make sure **Git** and **Node.js (v18 or newer)** are installed on your computer.
+
+### Installing Git and Node.js on Windows (Windows 10 / 11 / Windows Server)
+
+Open **PowerShell** or **Command Prompt (CMD)** and install both using Windows Package Manager (`winget`):
+
+```powershell
+winget install --id Git.Git -e --source winget
+winget install --id OpenJS.NodeJS.LTS -e --source winget
+```
+
+*(Alternatively, download the installers directly from https://git-scm.com/download/win and https://nodejs.org/)*
+
+After installing, close and reopen your terminal, then verify both are available:
+
+```powershell
+git --version
+node --version
+```
+
+### Installing Git and Node.js on Linux
+
+- **Ubuntu / Debian / Kali / Linux Mint**:
+  ```bash
+  sudo apt update
+  sudo apt install -y git nodejs npm
+  ```
+- **Fedora / RHEL / CentOS / Rocky Linux / AlmaLinux**:
+  ```bash
+  sudo dnf install -y git nodejs npm
+  ```
+- **Arch Linux / Manjaro**:
+  ```bash
+  sudo pacman -S --noconfirm git nodejs npm
+  ```
+- **Alpine Linux**:
+  ```bash
+  sudo apk add git nodejs npm
+  ```
+
+---
+
+## 2. Complete Guide: Enabling and Configuring SSH on Windows & Linux
+
+Because `mssh` uses your operating system's native OpenSSH client (`ssh`) to connect, and connects to remote OpenSSH servers (`sshd`), follow the steps below if SSH is not yet enabled on your client or server machines.
+
+### A. Enabling SSH on Windows (Windows 10, Windows 11, and Windows Server)
+
+#### 1. Enable OpenSSH Client (Required on the machine where you run `mssh`)
+Open **PowerShell as Administrator** and check if OpenSSH Client is installed:
+
+```powershell
+Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Client*'
+```
+
+If `State` is `NotPresent`, install it with:
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0
+```
+
+*(Via Windows GUI: Go to **Settings > System > Optional features** (or **Apps > Optional features** on Windows 10), click **View features / Add a feature**, search for **OpenSSH Client**, and install it.)*
+
+#### 2. Enable OpenSSH Server (`sshd`) on a Windows Machine You Want to Connect To
+If you want to connect **to** a Windows 10, Windows 11, or Windows Server machine via SSH, run these commands in **PowerShell as Administrator** on that target Windows machine:
+
+```powershell
+# 1. Install the OpenSSH Server feature
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+
+# 2. Start the SSH server service (sshd)
+Start-Service sshd
+
+# 3. Configure sshd to start automatically when Windows boots
+Set-Service -Name sshd -StartupType 'Automatic'
+
+# 4. (Optional) Enable and start ssh-agent for key management
+Set-Service -Name ssh-agent -StartupType 'Automatic'
+Start-Service ssh-agent
+
+# 5. Ensure Windows Firewall allows incoming TCP traffic on port 22
+if (!(Get-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+} else {
+    Enable-NetFirewallRule -Name "OpenSSH-Server-In-TCP"
+}
+```
+
+To find the username and IP address of that Windows machine:
+```powershell
+whoami
+ipconfig
+```
+
+---
+
+### B. Enabling and Configuring SSH on Linux
+
+#### 1. Install OpenSSH Client and Server
+Run the command matching your Linux distribution:
+
+- **Ubuntu / Debian**:
+  ```bash
+  sudo apt update
+  sudo apt install -y openssh-client openssh-server
+  ```
+- **Fedora / RHEL / CentOS / Rocky / AlmaLinux**:
+  ```bash
+  sudo dnf install -y openssh-clients openssh-server
+  ```
+- **Arch Linux**:
+  ```bash
+  sudo pacman -S --noconfirm openssh
+  ```
+- **Alpine Linux**:
+  ```bash
+  sudo apk add openssh
+  ```
+
+#### 2. Start and Enable the SSH Service (`sshd`)
+- **Systemd distributions (Ubuntu, Debian, Fedora, RHEL, Arch)**:
+  ```bash
+  # Debian / Ubuntu service name is 'ssh'; RHEL / Fedora / Arch is 'sshd'
+  sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd
+  sudo systemctl status ssh 2>/dev/null || sudo systemctl status sshd
+  ```
+- **Alpine Linux (OpenRC)**:
+  ```bash
+  sudo rc-update add sshd default
+  sudo rc-service sshd start
+  ```
+
+#### 3. Configure `/etc/ssh/sshd_config` (Optional Customizations)
+To customize the SSH port, enable public key authentication, or permit root login on your Linux server, edit `/etc/ssh/sshd_config`:
+
+```bash
+sudo nano /etc/ssh/sshd_config
+```
+
+Common settings inside `/etc/ssh/sshd_config`:
+```text
+Port 22
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+PasswordAuthentication yes
+PermitRootLogin prohibit-password
+```
+
+After saving changes, restart the SSH service:
+```bash
+sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd
+```
+
+#### 4. Allow SSH Through the Linux Firewall
+- **UFW (Ubuntu / Debian)**:
+  ```bash
+  sudo ufw allow 22/tcp
+  sudo ufw reload
+  ```
+- **Firewalld (RHEL / CentOS / Fedora / Rocky)**:
+  ```bash
+  sudo firewall-cmd --permanent --add-service=ssh
+  sudo firewall-cmd --reload
+  ```
+
+To check your Linux server's IP address:
+```bash
+ip -4 addr show | grep inet
+# or
+hostname -I
+```
+
+---
+
+## 3. Installing MSSH
+
+Once **Git**, **Node.js**, and **OpenSSH Client** are ready, install `mssh`:
+
+### Windows (Windows 10, Windows 11, Windows Server)
 
 ```powershell
 git clone https://github.com/djtvyutube/Mssh.git
@@ -47,9 +217,9 @@ cd Mssh
 .\install.cmd
 ```
 
-The installer compiles the TypeScript source, places the zero-residency `mssh.cmd` and POSIX `mssh` shims into `%LOCALAPPDATA%\Programs\mssh\bin` (bypassing PowerShell `.ps1` ExecutionPolicy blocks), and registers it permanently in your User `PATH`.
+This compiles the TypeScript code, installs the `mssh` launcher into `%LOCALAPPDATA%\Programs\mssh\bin` (and your global Node binary directory), and registers `mssh` permanently in your `PATH`.
 
-#### Linux (Debian/Ubuntu, RHEL/Fedora/Rocky, Arch, Alpine) & macOS
+### Linux & macOS
 
 ```bash
 git clone https://github.com/djtvyutube/Mssh.git
@@ -58,60 +228,90 @@ chmod +x install.sh
 ./install.sh
 ```
 
+Now type `mssh` in any terminal window to launch it.
+
 ---
 
-### Quick Start & CLI Reference
+## 4. Using MSSH (Interactive Menu & CLI Commands)
+
+### Interactive Terminal Menu (`mssh`)
+
+Run `mssh` with no arguments:
 
 ```bash
-# 1. Open the interactive TUI dashboard (default when run with no arguments)
 mssh
+```
 
-# 2. Connect directly to a saved host (closes mssh and hands off to native ssh)
+- **First Launch**: `mssh` checks the GitHub repo for updates and asks if you want to import your previous SSH connections. Pressing `Enter` or `Y` scans `~/.ssh/config`, `~/.ssh/known_hosts`, PowerShell/Bash/Zsh history, and PuTTY sessions and adds all found servers automatically.
+- **Menu Keyboard Shortcuts**:
+  - `Enter`: Connect to the selected host in the current terminal and close `mssh` completely.
+  - `W`: Open the SSH connection in a new terminal window and close `mssh`.
+  - `N`: Automatically scan your local network (LAN `/24`) for active SSH servers and add them.
+  - `I`: Scan and import previous SSH connections from your computer's shell history and config files.
+  - `A` / `E` / `D`: Add a new server (`A`), edit the selected server (`E`), or delete it (`D`).
+  - `T`: Test the selected server's DNS, TCP port latency (`ms`), and SSH key permissions.
+  - `/`: Live search across host names, IP addresses, usernames, groups, and tags.
+  - `G`: Cycle through groups (`ALL`, `PROD`, `STAGING`, `DEV`, `LAN`, `IMPORTED`).
+  - `1` - `4` / `Tab`: Switch between `1:HOSTS`, `2:SSH KEYS`, `3:SCAN & SYNC`, and `4:SETTINGS`.
+  - `U` (inside `4:SETTINGS`): Self-update `mssh` directly from the GitHub repository.
+  - `L` (inside `4:SETTINGS`): Switch language between English (`EN`) and Turkish (`TR`).
+  - `Q` / `Esc`: Exit the menu.
+
+---
+
+### Direct CLI Commands
+
+```bash
+# Connect directly to a saved server by name (closes mssh once ssh starts)
 mssh prod-api
 
-# 3. Open the SSH session in a new terminal window/tab and exit mssh
+# Open the SSH session in a new terminal window
 mssh prod-api -w
 
-# 4. Add a host via CLI flags (or run 'mssh add' with no flags for the interactive wizard)
-mssh add prod-api --host 203.0.113.10 --user ubuntu --port 22 --key ~/.ssh/id_ed25519 --group PROD --tags api,web
+# Scan your local network (LAN) for SSH servers and add them automatically
+mssh scan --add
+mssh scan --subnet 192.168.1.0/24 --port 22 --add
 
-# 5. Add a host with ProxyJump (Bastion) and Local/Dynamic Port Forwarding
-mssh add internal-db --host 10.10.0.50 --user postgres --jump prod-api -L 5432:localhost:5432 -D 1080 --group PROD
+# Scan and import previous SSH connections from history, config, known_hosts, and PuTTY
+mssh discover
 
-# 6. List all hosts in a formatted ASCII table or JSON
+# Update MSSH to the latest version from GitHub
+mssh update
+
+# Add a server via CLI flags (or run 'mssh add' with no arguments for the step-by-step prompt)
+mssh add prod-api --host 203.0.113.10 --user ubuntu --port 22 --key ~/.ssh/id_ed25519 --group PROD
+
+# Add a server with ProxyJump (Bastion) and Port Forwarding (-L / -R / -D)
+mssh add internal-db --host 10.10.0.50 --user postgres --jump prod-api -L 5432:localhost:5432 -D 1080
+
+# List all saved servers
 mssh ls
 mssh ls --group PROD
 mssh ls --json
 
-# 7. Run pre-flight diagnostics (DNS, TCP latency in ms, key permissions, resolved ssh command)
+# Test server connectivity and key permissions
 mssh test prod-api
 
-# 8. Manage SSH Keys & Repair OS Permissions (Windows icacls / Linux chmod 600)
+# Manage SSH keys & repair permission errors (Windows icacls / Linux chmod 600)
 mssh key ls
 mssh key gen --name id_ed25519_prod --type ed25519
 mssh key fix
 mssh key deploy prod-api --key id_ed25519_prod
 
-# 9. Synchronize or import ~/.ssh/config
+# Synchronize with ~/.ssh/config or create an encrypted backup (AES-256-GCM)
 mssh sync
-mssh sync --import
+mssh export backup.json --passphrase "MySecretPassword"
+mssh import backup.json --passphrase "MySecretPassword"
 
-# 10. Encrypted Profile Backup & Restore (AES-256-GCM)
-mssh export backup.json --passphrase "MyStrongPassword"
-mssh import backup.json --passphrase "MyStrongPassword"
-
-# 11. System Diagnostics & Configuration
+# Check system & OpenSSH status
 mssh doctor
-mssh config set lang en          # or 'tr'
-mssh config set animations fast  # 'on' | 'fast' | 'off'
-mssh config set handoffMode inline # 'inline' | 'window'
 ```
 
 ---
 
-### AI Integration (Model Context Protocol - MCP)
+## 5. AI Integration (Model Context Protocol - MCP)
 
-Run `mssh mcp-config` to print the ready-to-use configuration block for your AI client (`claude_desktop_config.json`, Cursor, Antigravity, etc.):
+`mssh` includes a built-in MCP server over `stdio`. Run `mssh mcp-config` to print the JSON configuration for Claude Desktop, Cursor, Antigravity, or Windsurf:
 
 ```json
 {
@@ -124,74 +324,16 @@ Run `mssh mcp-config` to print the ready-to-use configuration block for your AI 
 }
 ```
 
-#### Exposed MCP Tools
-| Tool | Purpose |
-| :--- | :--- |
-| `mssh_list_hosts` | List registered SSH hosts, groups, tags, and resolved native `ssh` commands. |
-| `mssh_get_host` | Inspect full configuration details for a specific host alias. |
-| `mssh_add_host` | Register or update an SSH host profile and synchronize `~/.ssh/config`. |
-| `mssh_remove_host` | Delete an SSH host profile by alias. |
-| `mssh_test_host` | Run DNS lookup, TCP socket latency test, and SSH key permission checks. |
-| `mssh_launch_session` | Launch a visible OS terminal window connected to the target host for the user. |
-| `mssh_exec_command` | Execute a non-interactive remote command via native `ssh -o BatchMode=yes` (governed by `allowMcpExec` per host and global `mcpPolicy`). |
-| `mssh_list_keys` | List discovered SSH public keys, fingerprints, and permission states (never reads private keys). |
-| `mssh_generate_key` | Generate a new SSH key pair via `ssh-keygen` and lock down file permissions. |
-
----
-
-## Türkçe Dokümantasyon
-
-**Mssh** (`https://github.com/djtvyutube/Mssh`), birden fazla sunucu yöneten ve her seferinde ayrı `.bat` / `.sh` dosyaları yazmak veya uzun `ssh` komutları girmek istemeyen sistem yöneticileri ve geliştiriciler için tasarlanmış; **Windows 10, Windows 11, Windows Server ve tüm Linux dağıtımlarında** çalışan bir CLI kütüphanesi, etkileşimli terminal arayüzü (TUI), SSH anahtar yöneticisi ve Model Context Protocol (MCP) sunucusudur.
-
-### Temel Mimari Prensipler
-
-1. **Sıfır Bellek İzi ve Bağlantı Sonrası Tam Kapanma (`Zero-Residency Handoff`)**:
-   - `mssh` kendi içinde özel bir SSH protokol sarmalayıcısı çalıştırmaz ve aktif SSH oturumunuzun arasına girmez.
-   - Sunucuyu seçip bağlandığınız anda `mssh` Node.js sürecini tamamen kapatır (`0 MB` RAM kullanımı) ve terminali işletim sisteminin doğal OpenSSH istemcisine (`ssh` / `ssh.exe`) devreder.
-   - İsterseniz `[Enter]` ile mevcut terminal içinde, isterseniz `[W]` (`--window`) ile yeni bir terminal penceresinde bağlantı açıp `mssh`'in anında kapanmasını sağlayabilirsiniz.
-2. **Etkileşimli Terminal Arayüzü (TUI) + Doğrudan CLI**:
-   - Terminalde sadece `mssh` yazdığınızda özel ASCII amblemi, hızlı tarama animasyonu ve klavye kısayollarıyla çalışan kontrol paneli açılır.
-   - `mssh <alias>` yazdığınızda arayüze girmeden doğrudan hedef sunucuya bağlanır ve kapanır.
-3. **Kapsamlı SSH Anahtar (`Key`) Yönetimi ve İzin Onarımı**:
-   - `~/.ssh/` altındaki tüm anahtarları otomatik keşfeder, `ssh-keygen` üzerinden yeni `ed25519` / `rsa` anahtarları üretir.
-   - Windows'ta sık karşılaşılan `UNPROTECTED PRIVATE KEY FILE` hatasını `icacls` (dil bağımsız SID tabanlı ACL kilitleme) ile, Linux'ta ise `chmod 600` ile tek tuşla (`[F]` veya `mssh key fix`) onarır.
-   - Windows'ta bulunmayan `ssh-copy-id` aracının işlevini tüm platformlarda doğal olarak yerine getirir (`mssh key deploy <alias>`).
-4. **Yapay Zeka (MCP) Desteği (`mssh mcp`)**:
-   - Yapay zeka araçlarının sunucu envanterinizi listelemesini, yeni sunucu eklemesini, bağlantı testi yapmasını, sizin için yeni pencerede SSH oturumu açmasını ve izin verdiğiniz sunucularda güvenli şekilde komut çalıştırmasını sağlar.
-
-### Kurulum
-
-#### Windows 10 / Windows 11 / Windows Server
-
-```powershell
-git clone https://github.com/djtvyutube/Mssh.git
-cd Mssh
-.\install.cmd
-```
-
-Kurulum scripti projeyi derler, PowerShell `ExecutionPolicy` kısıtlamalarına takılmayan `mssh.cmd` başlatıcısını `%LOCALAPPDATA%\Programs\mssh\bin` dizinine kurar ve kullanıcı `PATH` değişkenine kalıcı olarak ekler. Herhangi bir terminalde `mssh` yazarak doğrudan başlatabilirsiniz.
-
-#### Linux Dağıtımları
-
-```bash
-git clone https://github.com/djtvyutube/Mssh.git
-cd Mssh
-chmod +x install.sh
-./install.sh
-```
-
-### TUI Klavye Kısayolları
-
-| Tuş | İşlev |
-| :--- | :--- |
-| `Enter` | Seçili sunucuya doğal OpenSSH ile bağlan ve `mssh`'i bellekten tamamen kapat (`0 MB RAM`). |
-| `W` | Bağlantıyı yeni bir terminal penceresinde/sekmesinde başlat ve `mssh`'i kapat. |
-| `/` | Sunucu takma adı, IP, kullanıcı adı, grup veya etiketlerde anlık arama yap. |
-| `G` | Gruplar arasında geçiş yap (`ALL`, `PROD`, `STAGING`, `DEV`). |
-| `A` / `E` / `D` | Yeni sunucu ekle (`A`), seçili sunucuyu düzenle (`E`), seçili sunucuyu sil (`D`). |
-| `T` | Seçili sunucu için DNS, TCP port gecikmesi (`ms`) ve SSH anahtar izni testi çalıştır. |
-| `1` - `4` / `Tab` | `Sunucular`, `SSH Anahtarları`, `SSH Config Senkronizasyonu` ve `Ayarlar & MCP` sekmeleri arasında geç. |
-| `Q` / `Esc` | Arayüzden temiz şekilde çık. |
+### Available MCP Tools
+- `mssh_list_hosts`: List saved SSH hosts and connection parameters.
+- `mssh_get_host`: Get full details and the native `ssh` command for a specific host.
+- `mssh_add_host` / `mssh_remove_host`: Add, update, or remove host profiles.
+- `mssh_scan_network`: Scan the local network subnet for active SSH servers.
+- `mssh_import_previous_connections`: Discover and import previous SSH connections on the machine.
+- `mssh_test_host`: Test DNS resolution, TCP port latency, and SSH key permissions.
+- `mssh_launch_session`: Open a new terminal window connected to the target host for the user.
+- `mssh_exec_command`: Execute a non-interactive command on an authorized host via native `ssh`.
+- `mssh_list_keys` / `mssh_generate_key`: Inspect public keys or generate new SSH key pairs.
 
 ---
 

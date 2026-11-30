@@ -1,7 +1,7 @@
 {
   "name": "mssh",
   "version": "1.0.0",
-  "description": "Zero-residency cross-platform SSH connection orchestrator, interactive TUI, SSH key manager, and Model Context Protocol (MCP) server.",
+  "description": "Cross-platform SSH connection menu, interactive TUI, SSH key manager, network scanner, and MCP server.",
   "homepage": "https://github.com/djtvyutube/Mssh",
   "repository": {
     "type": "git",
@@ -24,7 +24,8 @@
     "install.ps1",
     "install.cmd",
     "install.sh",
-    "README.md"
+    "README.md",
+    "README.tr.md"
   ],
   "scripts": {
     "build": "tsc",

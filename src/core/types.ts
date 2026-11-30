@@ -61,6 +61,8 @@ export interface MsshConfig {
   defaultUser: string;
   defaultPort: number;
   connectTimeoutSec: number;
+  firstRunCompleted: boolean;
+  autoCheckUpdates: boolean;
   mcpPolicy: McpSecurityPolicy;
 }
 
@@ -80,4 +82,22 @@ export interface ConnectionDiagnosticResult {
   resolvedCommand: string;
   errors: string[];
   warnings: string[];
+}
+
+export interface DiscoveredSshConnection {
+  alias: string;
+  hostname: string;
+  user: string;
+  port: number;
+  identityFile?: string;
+  proxyJump?: string;
+  source: "ssh-config" | "shell-history" | "known-hosts" | "putty";
+}
+
+export interface LanScannedSshHost {
+  ip: string;
+  port: number;
+  latencyMs: number;
+  banner?: string;
+  hostname?: string;
 }

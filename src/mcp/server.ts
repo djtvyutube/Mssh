@@ -4,7 +4,12 @@ import {
   launchInNewTerminalWindow,
   testHostConnection
 } from "../core/connector";
+import { importDiscoveredConnections } from "../core/discovery";
 import { discoverSshKeys, generateSshKey } from "../core/keyManager";
+import {
+  importScannedLanHosts,
+  scanNetworkForSshServers
+} from "../core/networkScanner";
 import {
   MSSH_VERSION,
   findBestMatchingHost,
@@ -178,6 +183,28 @@ export const MCP_TOOLS = [
         comment: { type: "string", description: "Optional key comment" }
       },
       required: ["name"]
+    }
+  },
+  {
+    name: "mssh_scan_network",
+    description:
+      "Scan the local network (LAN subnet) for active SSH servers on port 22 (or custom port) and optionally add them to the MSSH host list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        subnet: { type: "string", description: "Optional subnet CIDR or range (e.g. 192.168.1.0/24)" },
+        port: { type: "number", description: "SSH port to probe (default: 22)" },
+        addDiscovered: { type: "boolean", description: "Automatically add discovered hosts to MSSH" }
+      }
+    }
+  },
+  {
+    name: "mssh_import_previous_connections",
+    description:
+      "Scan local shell histories (PowerShell, Bash, Zsh), ~/.ssh/config, ~/.ssh/known_hosts, and PuTTY sessions to import previous SSH connections into MSSH.",
+    inputSchema: {
+      type: "object",
+      properties: {}
     }
   }
 ];
@@ -360,6 +387,31 @@ export async function handleMcpToolCall(
         });
         return {
           content: [{ type: "text", text: JSON.stringify(created, null, 2) }]
+        };
+      }
+
+      case "mssh_scan_network": {
+        const subnet = typeof args.subnet === "string" ? args.subnet : undefined;
+        const port = typeof args.port === "number" ? args.port : 22;
+        const found = await scanNetworkForSshServers({ subnet, port });
+        let added = 0;
+        if (args.addDiscovered) {
+          added = importScannedLanHosts(found);
+        }
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ foundCount: found.length, addedCount: added, hosts: found }, null, 2)
+            }
+          ]
+        };
+      }
+
+      case "mssh_import_previous_connections": {
+        const res = importDiscoveredConnections();
+        return {
+          content: [{ type: "text", text: JSON.stringify(res, null, 2) }]
         };
       }
 
