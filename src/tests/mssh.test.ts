@@ -294,11 +294,8 @@ test("MSSH Core & MCP Test Suite", async (t) => {
       .map((e) => (e.type === "key" ? e.char : ""))
       .join("");
     assert.equal(typedText, "my-server-01");
-    assert.equal(
-      pastedEvents[pastedEvents.length - 1].type === "key" &&
-        pastedEvents[pastedEvents.length - 1].name,
-      "enter"
-    );
+    const lastEv = pastedEvents[pastedEvents.length - 1];
+    assert.equal(lastEv.type === "key" && lastEv.name, "enter");
 
     updateConfig({ lang: "tr" });
     const trLines = renderBannerLines({
