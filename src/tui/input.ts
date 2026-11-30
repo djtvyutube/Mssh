@@ -41,7 +41,6 @@ export class HitboxRegistry {
   }
 
   public handleMouseClick(row: number, col: number): boolean {
-    // Search in reverse registration order so specific buttons on a row take precedence over full-row hitboxes
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const b = this.boxes[i];
       if (b.row === row && col >= b.colStart && col <= b.colEnd) {
@@ -90,14 +89,12 @@ export type ParsedInputEvent =
     };
 
 export function enableMouseAndAltScreen(): void {
-  // Enter alternate screen, hide cursor, clear screen, enable mouse click & SGR extended coordinates
   process.stdout.write(
     "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[H"
   );
 }
 
 export function disableMouseAndLeaveAltScreen(): void {
-  // Disable mouse modes, show cursor, restore normal terminal buffer
   process.stdout.write(
     "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l"
   );
@@ -107,7 +104,6 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
   const str = chunk.toString("utf8");
   const events: ParsedInputEvent[] = [];
 
-  // 1. Check for SGR mouse sequences: \x1b[<btn;col;rowM or m
   const sgrRegex = /\x1b\[<(\d+);(\d+);(\d+)([Mm])/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -128,7 +124,6 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
     } else if (btnCode === 65) {
       events.push({ type: "mouse-wheel", direction: "down" });
     } else if (!isRelease) {
-      // Ignore motion drag events (bit 32)
       if ((btnCode & 32) === 0) {
         const button = (btnCode & 3) === 2 ? "right" : "left";
         events.push({ type: "mouse-click", row, col, button });
@@ -143,111 +138,78 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
   return events;
 }
 
+const KEY_TOKEN_REGEX =
+  /\x1b\[M[\s\S]{3}|\x1b\[(?:[ABCDZHF]|11~|12~|13~|14~|15~|1~|3~|4~|5~|6~|\[\w)|\x1bO[ABCDPQRSFH]|\x1b\[[0-9;]*[A-Za-z~]|\r\n|\r|\n|\t|\u0003|\u007f|\b|\u001b|[\s\S]/gu;
+
 function parseKeySegment(seg: string): ParsedInputEvent[] {
   if (!seg) return [];
+  const events: ParsedInputEvent[] = [];
+  const tokens = seg.match(KEY_TOKEN_REGEX) || [];
 
-  // Legacy X10 mouse sequence: \x1b[M + 3 bytes
-  if (seg.startsWith("\x1b[M") && seg.length >= 6) {
-    const cb = seg.charCodeAt(3) - 32;
-    const cx = seg.charCodeAt(4) - 32;
-    const cy = seg.charCodeAt(5) - 32;
-    if (cb === 64) return [{ type: "mouse-wheel", direction: "up" }];
-    if (cb === 65) return [{ type: "mouse-wheel", direction: "down" }];
-    if ((cb & 3) !== 3 && (cb & 32) === 0) {
-      return [
-        {
+  for (const tok of tokens) {
+    if (tok.startsWith("\x1b[M") && tok.length >= 6) {
+      const cb = tok.charCodeAt(3) - 32;
+      const cx = tok.charCodeAt(4) - 32;
+      const cy = tok.charCodeAt(5) - 32;
+      if (cb === 64) events.push({ type: "mouse-wheel", direction: "up" });
+      else if (cb === 65) events.push({ type: "mouse-wheel", direction: "down" });
+      else if ((cb & 3) !== 3 && (cb & 32) === 0) {
+        events.push({
           type: "mouse-click",
           row: cy,
           col: cx,
           button: (cb & 3) === 2 ? "right" : "left"
-        }
-      ];
+        });
+      }
+      continue;
     }
-    return [];
-  }
 
-  if (seg === "\u0003") {
-    return [{ type: "key", name: "ctrl-c", raw: seg }];
-  }
-  if (seg === "\r" || seg === "\n" || seg === "\r\n") {
-    return [{ type: "key", name: "enter", raw: seg }];
-  }
-  if (seg === "\t") {
-    return [{ type: "key", name: "tab", raw: seg }];
-  }
-  if (seg === "\x1b[Z") {
-    return [{ type: "key", name: "shift-tab", raw: seg }];
-  }
-  if (seg === "\u001b") {
-    return [{ type: "key", name: "escape", raw: seg }];
-  }
-  if (seg === "\u007f" || seg === "\b") {
-    return [{ type: "key", name: "backspace", raw: seg }];
-  }
-  if (seg === "\x1b[3~") {
-    return [{ type: "key", name: "delete", raw: seg }];
-  }
-
-  // Arrow keys (ANSI & Application Cursor mode)
-  if (seg === "\x1b[A" || seg === "\x1bOA") {
-    return [{ type: "key", name: "up", raw: seg }];
-  }
-  if (seg === "\x1b[B" || seg === "\x1bOB") {
-    return [{ type: "key", name: "down", raw: seg }];
-  }
-  if (seg === "\x1b[C" || seg === "\x1bOC") {
-    return [{ type: "key", name: "right", raw: seg }];
-  }
-  if (seg === "\x1b[D" || seg === "\x1bOD") {
-    return [{ type: "key", name: "left", raw: seg }];
-  }
-
-  // Page / Home / End
-  if (seg === "\x1b[5~") {
-    return [{ type: "key", name: "pageup", raw: seg }];
-  }
-  if (seg === "\x1b[6~") {
-    return [{ type: "key", name: "pagedown", raw: seg }];
-  }
-  if (seg === "\x1b[H" || seg === "\x1bOH" || seg === "\x1b[1~") {
-    return [{ type: "key", name: "home", raw: seg }];
-  }
-  if (seg === "\x1b[F" || seg === "\x1bOF" || seg === "\x1b[4~") {
-    return [{ type: "key", name: "end", raw: seg }];
-  }
-
-  // F1 - F5
-  if (seg === "\x1bOP" || seg === "\x1b[11~" || seg === "\x1b[[A") {
-    return [{ type: "key", name: "f1", raw: seg }];
-  }
-  if (seg === "\x1bOQ" || seg === "\x1b[12~" || seg === "\x1b[[B") {
-    return [{ type: "key", name: "f2", raw: seg }];
-  }
-  if (seg === "\x1bOR" || seg === "\x1b[13~" || seg === "\x1b[[C") {
-    return [{ type: "key", name: "f3", raw: seg }];
-  }
-  if (seg === "\x1bOS" || seg === "\x1b[14~" || seg === "\x1b[[D") {
-    return [{ type: "key", name: "f4", raw: seg }];
-  }
-  if (seg === "\x1b[15~" || seg === "\x1b[[E") {
-    return [{ type: "key", name: "f5", raw: seg }];
-  }
-
-  if (seg === " ") {
-    return [{ type: "key", name: "space", raw: seg, char: " " }];
-  }
-
-  // Ignore other unrecognized escape sequences
-  if (seg.startsWith("\x1b")) {
-    return [];
-  }
-
-  // Printable character(s) (handles single keystrokes and pasted strings)
-  const chars: ParsedInputEvent[] = [];
-  for (const ch of Array.from(seg)) {
-    if (ch >= " ") {
-      chars.push({ type: "key", name: "char", raw: ch, char: ch });
+    if (tok === "\u0003") {
+      events.push({ type: "key", name: "ctrl-c", raw: tok });
+    } else if (tok === "\r" || tok === "\n" || tok === "\r\n") {
+      events.push({ type: "key", name: "enter", raw: tok });
+    } else if (tok === "\t") {
+      events.push({ type: "key", name: "tab", raw: tok });
+    } else if (tok === "\x1b[Z") {
+      events.push({ type: "key", name: "shift-tab", raw: tok });
+    } else if (tok === "\u001b") {
+      events.push({ type: "key", name: "escape", raw: tok });
+    } else if (tok === "\u007f" || tok === "\b") {
+      events.push({ type: "key", name: "backspace", raw: tok });
+    } else if (tok === "\x1b[3~") {
+      events.push({ type: "key", name: "delete", raw: tok });
+    } else if (tok === "\x1b[A" || tok === "\x1bOA") {
+      events.push({ type: "key", name: "up", raw: tok });
+    } else if (tok === "\x1b[B" || tok === "\x1bOB") {
+      events.push({ type: "key", name: "down", raw: tok });
+    } else if (tok === "\x1b[C" || tok === "\x1bOC") {
+      events.push({ type: "key", name: "right", raw: tok });
+    } else if (tok === "\x1b[D" || tok === "\x1bOD") {
+      events.push({ type: "key", name: "left", raw: tok });
+    } else if (tok === "\x1b[5~") {
+      events.push({ type: "key", name: "pageup", raw: tok });
+    } else if (tok === "\x1b[6~") {
+      events.push({ type: "key", name: "pagedown", raw: tok });
+    } else if (tok === "\x1b[H" || tok === "\x1bOH" || tok === "\x1b[1~") {
+      events.push({ type: "key", name: "home", raw: tok });
+    } else if (tok === "\x1b[F" || tok === "\x1bOF" || tok === "\x1b[4~") {
+      events.push({ type: "key", name: "end", raw: tok });
+    } else if (tok === "\x1bOP" || tok === "\x1b[11~" || tok === "\x1b[[A") {
+      events.push({ type: "key", name: "f1", raw: tok });
+    } else if (tok === "\x1bOQ" || tok === "\x1b[12~" || tok === "\x1b[[B") {
+      events.push({ type: "key", name: "f2", raw: tok });
+    } else if (tok === "\x1bOR" || tok === "\x1b[13~" || tok === "\x1b[[C") {
+      events.push({ type: "key", name: "f3", raw: tok });
+    } else if (tok === "\x1bOS" || tok === "\x1b[14~" || tok === "\x1b[[D") {
+      events.push({ type: "key", name: "f4", raw: tok });
+    } else if (tok === "\x1b[15~" || tok === "\x1b[[E") {
+      events.push({ type: "key", name: "f5", raw: tok });
+    } else if (tok === " ") {
+      events.push({ type: "key", name: "space", raw: tok, char: " " });
+    } else if (!tok.startsWith("\x1b") && tok >= " ") {
+      events.push({ type: "key", name: "char", raw: tok, char: tok });
     }
   }
-  return chars;
+
+  return events;
 }
