@@ -4,6 +4,7 @@ import os from "node:os";
 import { theme } from "../ui/theme";
 import { detectOpenSshVersion } from "./connector";
 import { discoverSshKeys } from "./keyManager";
+import { isDocker, isDockerWrapperActive } from "./runtime";
 import { getDefaultSshDir, getSshConfigPath } from "./sshConfigSync";
 import { getConfigPath, getHostsPath, getMsshHome, loadAllHosts } from "./store";
 
@@ -40,6 +41,16 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     name: "OpenSSH Keygen (ssh-keygen)",
     status: keygenAvailable ? "OK" : "WARN",
     detail: keygenAvailable ? "Available in PATH" : "Missing 'ssh-keygen' binary in system PATH"
+  });
+
+  checks.push({
+    name: "Runtime",
+    status: "OK",
+    detail: isDockerWrapperActive()
+      ? "Docker container (host wrapper active; 'mssh update' rebuilds image)"
+      : isDocker()
+        ? "Docker container (raw mode; rebuild image on host to update)"
+        : "Native"
   });
 
   const handoffActive = Boolean(process.env.MSSH_HANDOFF_FILE);

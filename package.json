@@ -1,6 +1,6 @@
 {
   "name": "mssh",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Cross-platform SSH connection menu, interactive TUI, SSH key manager, network scanner, and MCP server.",
   "homepage": "https://github.com/djtvyutube/Mssh",
   "repository": {
@@ -21,6 +21,13 @@
   "files": [
     "bin/",
     "dist/",
+    "docker/",
+    "Dockerfile",
+    ".dockerignore",
+    "docker-compose.yml",
+    "docker-install.ps1",
+    "docker-install.cmd",
+    "docker-install.sh",
     "install.ps1",
     "install.cmd",
     "install.sh",

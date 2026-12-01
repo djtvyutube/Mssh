@@ -1,11 +1,11 @@
 # MSSH - Cross-Platform SSH Connection Menu, Key Manager & MCP Server
 
 ```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.3 - SSH CONNECTION MENU
-  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SYSTEM    : Windows 10 / 11 / Server & All Linux Distros
+  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.4 - SSH CONNECTION MENU
+  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SYSTEM    : Windows 10 / 11 / Server, Linux & Docker
   ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [READY]
   ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  SAVED     : Hosts & SSH Keys
-  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MODE      : Current Terminal / New Window
+  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MODE      : Current Terminal / New Window / Docker
   ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝  +----------------------------------------------------------
 ```
 
@@ -22,7 +22,8 @@ MSSH is a command-line tool and terminal menu for managing SSH servers on Window
 - **Exits after connecting**: MSSH hands the connection to the native OpenSSH client (`ssh` / `ssh.exe`) and exits. It does not stay in the background.
 - **Import on first launch**: Checks for updates and offers to import existing connections from `~/.ssh/config`, `~/.ssh/known_hosts`, shell history (PowerShell, Bash, Zsh, Fish), and PuTTY sessions.
 - **LAN scanner**: Scans the local `/24` subnet for open SSH ports, reads banner and hostname, and adds hosts to the list (`N` in the menu or `mssh scan --add`).
-- **Self-update**: `U` in `4:SETTINGS` or `mssh update`.
+- **Self-update**: Settings tab `[6]` or `mssh update` (works both natively and in Docker when installed via the Docker host launcher).
+- **Docker mode**: Run MSSH inside a container without installing Node.js or Git on the host, while still launching it with `mssh` from any terminal.
 - **Language (`EN` / `TR`)**: Detected from the OS. Change with `L` in Settings or `mssh config set lang en|tr`.
 - **SSH keys**: List keys, generate `ed25519` / `rsa` / `ecdsa` keys, fix permissions (`icacls` / `chmod 600`), deploy public keys (`mssh key deploy`).
 - **MCP server** (`mssh mcp`): Lets AI tools list hosts, scan the network, test connections, open sessions, and run commands.
@@ -225,6 +226,108 @@ chmod +x install.sh
 ```
 
 Then run `mssh` in any terminal.
+
+---
+
+## 3B. Running MSSH with Docker (No Host Node.js or Git Required)
+
+If you do not want to install Node.js, Git, or MSSH directly on your machine, you can run MSSH inside Docker. The Docker installer builds the `mssh:latest` image and places a small `mssh` launcher in your `PATH`, so typing `mssh` in any terminal opens MSSH inside the container.
+
+### Option A: One-Command Docker Install (No Git or Node.js Needed)
+
+#### Linux & macOS
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/djtvyutube/Mssh/main/docker-install.sh | sh
+```
+
+#### Windows (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/djtvyutube/Mssh/main/docker-install.ps1 | iex
+```
+
+### Option B: Install from a Cloned Repository
+
+#### Linux & macOS
+
+```bash
+git clone https://github.com/djtvyutube/Mssh.git
+cd Mssh
+chmod +x docker-install.sh
+./docker-install.sh
+# or: ./install.sh --docker
+```
+
+#### Windows (CMD / PowerShell)
+
+```powershell
+git clone https://github.com/djtvyutube/Mssh.git
+cd Mssh
+.\docker-install.cmd
+# or: .\install.cmd --docker
+```
+
+After installation, open a terminal and run `mssh`, `mssh prod-api`, `mssh ls`, `mssh doctor`, or `mssh mcp` as usual.
+
+### Option C: Using Docker Compose or Manual `docker run`
+
+With `docker compose`:
+
+```bash
+docker compose build
+docker compose run --rm mssh
+```
+
+Manual `docker run` (Linux):
+
+```bash
+docker build -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+docker run --rm -it --network host \
+  -e TERM=xterm-256color \
+  -v "$HOME/.mssh:/root/.mssh" \
+  -v "$HOME/.ssh:/root/.ssh" \
+  mssh:latest
+```
+
+Manual `docker run` (Windows PowerShell):
+
+```powershell
+docker build -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+docker run --rm -it --add-host=host.docker.internal:host-gateway `
+  -e TERM=xterm-256color `
+  -v "${env:USERPROFILE}\.mssh:/root/.mssh" `
+  -v "${env:USERPROFILE}\.ssh:/root/.ssh" `
+  mssh:latest
+```
+
+### How Data Persistence, SSH Keys, and Networking Work in Docker
+
+- **Saved hosts and config**: Host `~/.mssh` (Windows: `%USERPROFILE%\.mssh`) is mounted to `/root/.mssh`. Your host list and settings persist across container runs and updates.
+- **SSH keys and `~/.ssh/config`**: Host `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) is mounted to `/root/.ssh`. On Windows Docker Desktop where NTFS mounts can expose keys with `0777` permissions, MSSH automatically stages a `0600` copy in `/tmp` before invoking `ssh` or `sftp`, so OpenSSH does not reject the key.
+- **SSH agent forwarding**: On Linux, if `SSH_AUTH_SOCK` is active, the host launcher mounts the socket automatically. On macOS Docker Desktop, `/run/host-services/ssh-auth.sock` is mounted automatically.
+- **Networking**: On Linux, the host launcher uses `--network host`, so LAN scanning (`mssh scan`) and `localhost` targets work directly. On Windows and macOS, bridge networking is used with `host.docker.internal` mapped to the host; use `host.docker.internal` to reach services on your host machine.
+- **Window handoff (`-w`)**: Opening a separate host terminal window is not available inside a container; MSSH automatically falls back to inline mode in the current terminal.
+
+### Updating MSSH in Docker
+
+A container filesystem is ephemeral, so updating files inside a `--rm` container would be lost on exit. MSSH handles Docker updates in two ways:
+
+1. **With the Docker host launcher (`docker-install.sh` / `docker-install.cmd`)**:
+   - Run `mssh update` from your host terminal, **or**
+   - Inside the MSSH menu, open **Settings & Update** and select **`[6]`**. MSSH exits with a signal to the host launcher, which rebuilds `mssh:latest` with `--no-cache` from GitHub and automatically restarts MSSH with the new version.
+2. **With manual `docker run` or `docker compose` (no host launcher)**:
+   ```bash
+   docker build --no-cache -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+   # or with docker compose:
+   docker compose build --no-cache
+   ```
+
+### Environment Variables for the Docker Launcher
+
+- `MSSH_DOCKER_IMAGE`: Override image name/tag (default: `mssh:latest`).
+- `MSSH_DOCKER_REPO`: Override Git build URL/branch (default: `https://github.com/djtvyutube/Mssh.git#main`).
+- `MSSH_DOCKER_PULL=1`: Run `docker pull $MSSH_DOCKER_IMAGE` instead of `docker build` during `mssh update` (for private/custom registries).
 
 ---
 

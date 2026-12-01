@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import dns from "node:dns";
 import fs from "node:fs";
 import net from "node:net";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { playConnectionPreflightAnimation } from "../ui/animations";
 import { theme } from "../ui/theme";
 import { checkKeyPermissions, fixKeyPermissions } from "./keyManager";
+import { isDocker } from "./runtime";
 import { getConfig, recordHostConnection } from "./store";
 import { ConnectionDiagnosticResult, HandoffMode, HostProfile } from "./types";
 
@@ -43,6 +45,45 @@ export function resolveIdentityFilePath(identityFile?: string): string | undefin
   return path.resolve(trimmed);
 }
 
+/**
+ * Inside Docker on Windows/macOS bind mounts, chmod 600 on host-mounted ~/.ssh
+ * files may be ignored by the mount driver, causing OpenSSH to reject the key.
+ * When that happens, stage a 0600 copy in /tmp so ssh -i succeeds while host
+ * ~/.ssh remains mounted directly for config sync and key generation.
+ */
+export function stageDockerIdentityKeyIfNeeded(keyPath: string): string {
+  if (!isDocker() || process.platform === "win32") return keyPath;
+  try {
+    if (!fs.existsSync(keyPath)) return keyPath;
+    let stat = fs.statSync(keyPath);
+    if ((stat.mode & 0o077) === 0) return keyPath;
+
+    try {
+      fs.chmodSync(keyPath, 0o600);
+      stat = fs.statSync(keyPath);
+      if ((stat.mode & 0o077) === 0) return keyPath;
+    } catch {
+      // Mount does not permit chmod; fall through to /tmp staging.
+    }
+
+    const stageDir = path.join(os.tmpdir(), "mssh-staged-keys");
+    if (!fs.existsSync(stageDir)) {
+      fs.mkdirSync(stageDir, { recursive: true, mode: 0o700 });
+    }
+    fs.chmodSync(stageDir, 0o700);
+
+    const hash = crypto.createHash("sha256").update(keyPath).digest("hex").slice(0, 12);
+    const safeBase = path.basename(keyPath).replace(/[^A-Za-z0-9._-]/g, "_");
+    const stagedPath = path.join(stageDir, `${hash}-${safeBase}`);
+    const content = fs.readFileSync(keyPath);
+    fs.writeFileSync(stagedPath, content, { mode: 0o600 });
+    fs.chmodSync(stagedPath, 0o600);
+    return stagedPath;
+  } catch {
+    return keyPath;
+  }
+}
+
 export function buildSshArgs(host: HostProfile, extraArgs: string[] = []): string[] {
   const args: string[] = [];
 
@@ -52,7 +93,7 @@ export function buildSshArgs(host: HostProfile, extraArgs: string[] = []): strin
 
   const resolvedKey = resolveIdentityFilePath(host.identityFile);
   if (resolvedKey) {
-    args.push("-i", resolvedKey);
+    args.push("-i", stageDockerIdentityKeyIfNeeded(resolvedKey));
     args.push("-o", "IdentitiesOnly=yes");
   }
 
@@ -267,6 +308,10 @@ export function launchInNewTerminalWindow(
   const sshArgs = buildSshArgs(host, extraArgs);
   const title = `MSSH // ${host.alias} (${host.user}@${host.hostname})`;
 
+  if (isDocker()) {
+    return { launched: false, method: "none", error: "No terminal window is available inside Docker." };
+  }
+
   try {
     if (process.platform === "win32") {
       if (commandExists("wt.exe")) {
@@ -371,7 +416,7 @@ export async function executeConnectionHandoff(
     animMode
   );
 
-  if (mode === "window") {
+  if (mode === "window" && !isDocker()) {
     const res = launchInNewTerminalWindow(host, extraArgs);
     if (res.launched) {
       process.stdout.write(
@@ -415,7 +460,7 @@ export function buildSftpArgs(host: HostProfile): string[] {
   }
   const resolvedKey = resolveIdentityFilePath(host.identityFile);
   if (resolvedKey) {
-    args.push("-i", resolvedKey);
+    args.push("-i", stageDockerIdentityKeyIfNeeded(resolvedKey));
     args.push("-o", "IdentitiesOnly=yes");
   }
   if (host.proxyJump) {

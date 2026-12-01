@@ -2,11 +2,16 @@
 # MSSH Automated Installer for All Linux Distributions & macOS
 set -e
 
+SCRIPT_DIR="$(cd -P "$(dirname "$0")" && pwd)"
+
+if [ "${1:-}" = "--docker" ] || [ "${1:-}" = "-d" ]; then
+  exec sh "$SCRIPT_DIR/docker-install.sh"
+fi
+
 echo "================================================================"
 echo " MSSH // INSTALLER FOR LINUX & POSIX SYSTEMS"
 echo "================================================================"
 
-SCRIPT_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 if ! command -v node >/dev/null 2>&1; then

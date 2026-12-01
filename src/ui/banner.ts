@@ -1,4 +1,5 @@
 import os from "node:os";
+import { isDocker } from "../core/runtime";
 import { HandoffMode, LanguageCode } from "../core/types";
 import { t } from "../i18n";
 import { theme } from "./theme";
@@ -23,7 +24,7 @@ const ASCII_LOGO = [
 
 export function renderBannerLines(telemetry: BannerTelemetry): string[] {
   const dict = t(telemetry.lang);
-  const platformStr = `${os.type().toUpperCase()} ${os.release()} (${os.arch()})`;
+  const platformStr = `${os.type().toUpperCase()} ${os.release()} (${os.arch()})${isDocker() ? " [DOCKER]" : ""}`;
   const engineStr = telemetry.sshVersion
     ? `${telemetry.sshVersion} ${theme.success(`[${dict.ready}]`)}`
     : `OpenSSH ${theme.danger(`[${dict.missing}]`)}`;

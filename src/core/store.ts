@@ -6,7 +6,7 @@ import { detectDefaultLanguage } from "../i18n";
 import { syncToSshConfig } from "./sshConfigSync";
 import { HostProfile, MsshConfig, PortForwardRule } from "./types";
 
-export const MSSH_VERSION = "1.0.3";
+export const MSSH_VERSION = "1.0.4";
 
 export function getMsshHome(): string {
   return process.env.MSSH_HOME || path.join(os.homedir(), ".mssh");

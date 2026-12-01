@@ -12,6 +12,13 @@ import {
 } from "../core/connector";
 import { parseSshCommandFromHistoryLine } from "../core/discovery";
 import { expandSubnetTargetToIps } from "../core/networkScanner";
+import {
+  DOCKER_UPDATE_EXIT_CODE,
+  dockerUpdateHelp,
+  isDocker,
+  isDockerWrapperActive,
+  resetRuntimeCacheForTests
+} from "../core/runtime";
 import { parseSshConfigFile, syncToSshConfig } from "../core/sshConfigSync";
 import {
   exportProfilesToFile,
@@ -27,8 +34,9 @@ import {
 import { processJsonRpcRequest } from "../mcp/server";
 import { createDefaultFormDraft, getFormTextFieldProp } from "../tui/dashboard";
 import { HitboxRegistry, TerminalInputBuffer, parseTerminalInputChunk } from "../tui/input";
+import { InlineRowBuilder, buildTabBarLayout } from "../tui/layout";
 import { renderBannerLines } from "../ui/banner";
-import { clampAnsi, stripAnsi } from "../ui/theme";
+import { clampAnsi, stripAnsi, theme } from "../ui/theme";
 
 test("MSSH Core & MCP Test Suite", async (t) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mssh-test-"));
@@ -352,6 +360,144 @@ test("MSSH Core & MCP Test Suite", async (t) => {
       }
     };
     scanDir(srcDir);
+
+    const repoRoot = path.resolve(__dirname, "..", "..");
+    const extraFilesToCheck = [
+      "README.md",
+      "README.tr.md",
+      "Dockerfile",
+      "docker-compose.yml",
+      "docker-install.sh",
+      "docker-install.ps1",
+      "docker-install.cmd",
+      "install.sh",
+      "install.ps1",
+      "install.cmd",
+      path.join("docker", "entrypoint.sh"),
+      path.join("docker", "mssh"),
+      path.join("docker", "mssh.cmd")
+    ];
+    for (const rel of extraFilesToCheck) {
+      const full = path.join(repoRoot, rel);
+      assert.ok(fs.existsSync(full), `Expected file to exist: ${rel}`);
+      const content = fs.readFileSync(full, "utf8");
+      assert.equal(
+        emojiRegex.test(content),
+        false,
+        `File ${rel} contains a forbidden emoji character`
+      );
+    }
+  });
+
+  await t.test("7. Top tab bar & inline button hitboxes match exact rendered columns", () => {
+    const trTabs = [
+      { id: "hosts", fullLabel: "Sunucular", compactLabel: "Sunucu", minimalLabel: "Sun" },
+      { id: "form", fullLabel: "+ Sunucu Ekle", compactLabel: "+Ekle", minimalLabel: "+" },
+      { id: "scan", fullLabel: "Tarama & Senk", compactLabel: "Tarama", minimalLabel: "Tar" },
+      { id: "keys", fullLabel: "SSH Anahtarlari", compactLabel: "Anahtar", minimalLabel: "Key" },
+      { id: "settings", fullLabel: "Ayarlar & Guncelle", compactLabel: "Ayar", minimalLabel: "Ayr" }
+    ];
+    const quitTr = { full: "[Q: Cikis]", compact: "[Q:Cikis]", minimal: "[Q]" };
+
+    for (const maxCols of [45, 60, 79, 80, 100, 120, 160]) {
+      for (const activeId of ["hosts", "form", "scan", "keys", "settings"]) {
+        const layout = buildTabBarLayout(trTabs, activeId, quitTr, maxCols);
+        const plain = stripAnsi(layout.line);
+        assert.ok(
+          plain.length <= maxCols,
+          `Tab bar overflowed ${maxCols}: actual ${plain.length}`
+        );
+
+        let prevEnd = 0;
+        for (const sp of layout.tabs) {
+          assert.ok(sp.colStart > prevEnd, `Tab ${sp.id} overlaps previous button`);
+          assert.ok(sp.colEnd <= maxCols, `Tab ${sp.id} colEnd exceeds maxCols`);
+          const slice = plain.slice(sp.colStart - 1, sp.colEnd);
+          const def = trTabs.find((d) => d.id === sp.id)!;
+          const expectedLabel =
+            layout.tier === "full"
+              ? def.fullLabel
+              : layout.tier === "compact"
+                ? def.compactLabel
+                : def.minimalLabel;
+          const expectedRendered = stripAnsi(
+            sp.id === activeId ? theme.activeTab(expectedLabel) : theme.inactiveTab(expectedLabel)
+          );
+          assert.equal(
+            slice,
+            expectedRendered,
+            `Mismatch for tab ${sp.id} at cols=${maxCols}: got "${slice}", expected "${expectedRendered}"`
+          );
+          prevEnd = sp.colEnd;
+        }
+
+        if (layout.quit) {
+          assert.ok(layout.quit.colStart > prevEnd, "Quit button overlaps last tab");
+          const qSlice = plain.slice(layout.quit.colStart - 1, layout.quit.colEnd);
+          const expectedQuit =
+            layout.tier === "full"
+              ? quitTr.full
+              : layout.tier === "compact"
+                ? quitTr.compact
+                : quitTr.minimal;
+          assert.equal(qSlice, expectedQuit);
+        }
+      }
+    }
+
+    const rowBuilder = new InlineRowBuilder<string>(40);
+    rowBuilder.appendText(" ");
+    assert.equal(rowBuilder.appendButton("b1", theme.inactiveTab("[Baglan]"), "connect"), true);
+    rowBuilder.appendText(" ");
+    assert.equal(rowBuilder.appendButton("b2", theme.inactiveTab("[SFTP]"), "sftp"), true);
+    rowBuilder.appendText(" ");
+    // Too wide to fit in remaining columns -> should be cleanly rejected
+    assert.equal(
+      rowBuilder.appendButton("b3", theme.inactiveTab("[Very Long Overflow Button Label]"), "long"),
+      false
+    );
+    const built = rowBuilder.build();
+    const plainBuilt = stripAnsi(built.line);
+    assert.equal(built.spans.length, 2);
+    assert.equal(
+      plainBuilt.slice(built.spans[0].colStart - 1, built.spans[0].colEnd).trim(),
+      "[Baglan]"
+    );
+    assert.equal(
+      plainBuilt.slice(built.spans[1].colStart - 1, built.spans[1].colEnd).trim(),
+      "[SFTP]"
+    );
+  });
+
+  await t.test("8. Docker runtime detection and update handoff config", () => {
+    const prevDocker = process.env.MSSH_DOCKER;
+    const prevWrapper = process.env.MSSH_DOCKER_WRAPPER;
+    try {
+      process.env.MSSH_DOCKER = "0";
+      delete process.env.MSSH_DOCKER_WRAPPER;
+      resetRuntimeCacheForTests();
+      assert.equal(isDocker(), false);
+      assert.equal(isDockerWrapperActive(), false);
+
+      process.env.MSSH_DOCKER = "1";
+      delete process.env.MSSH_DOCKER_WRAPPER;
+      resetRuntimeCacheForTests();
+      assert.equal(isDocker(), true);
+      assert.equal(isDockerWrapperActive(), false);
+      assert.ok(dockerUpdateHelp(false).includes("docker build --no-cache"));
+      assert.ok(dockerUpdateHelp(true).includes("docker build --no-cache"));
+
+      process.env.MSSH_DOCKER_WRAPPER = "1";
+      assert.equal(isDockerWrapperActive(), true);
+      assert.equal(DOCKER_UPDATE_EXIT_CODE, 75);
+      assert.ok(dockerUpdateHelp(false).includes("mssh update"));
+    } finally {
+      if (prevDocker === undefined) delete process.env.MSSH_DOCKER;
+      else process.env.MSSH_DOCKER = prevDocker;
+      if (prevWrapper === undefined) delete process.env.MSSH_DOCKER_WRAPPER;
+      else process.env.MSSH_DOCKER_WRAPPER = prevWrapper;
+      resetRuntimeCacheForTests();
+    }
   });
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });

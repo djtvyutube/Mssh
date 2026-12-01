@@ -35,6 +35,12 @@ import {
   upsertHost
 } from "../core/store";
 import { AnimationMode, HandoffMode, HostProfile } from "../core/types";
+import {
+  DOCKER_UPDATE_EXIT_CODE,
+  dockerUpdateHelp,
+  isDocker,
+  isDockerWrapperActive
+} from "../core/runtime";
 import { checkRemoteVersion, performSelfUpdate } from "../core/updater";
 import { playStartupAnimation } from "../ui/animations";
 import { renderBannerLines } from "../ui/banner";
@@ -47,6 +53,7 @@ import {
   truncateVisible
 } from "../ui/theme";
 import { formatForwardsInput, parseForwardSpecs } from "./forms";
+import { InlineRowBuilder, buildTabBarLayout } from "./layout";
 import {
   HitboxRegistry,
   ParsedInputEvent,
@@ -184,9 +191,13 @@ export async function startInteractiveDashboard(): Promise<void> {
       .then((up) => {
         if (up.updateAvailable && up.latestVersion) {
           const isTr = getConfig().lang === "tr";
-          state.statusMessage = isTr
-            ? `Yeni surum mevcut: v${up.latestVersion} (Ayarlar sekmesinden [6] ile guncelleyin)`
-            : `New version available: v${up.latestVersion} (Update in Settings tab via [6])`;
+          state.statusMessage = isDocker() && !isDockerWrapperActive()
+            ? isTr
+              ? `Yeni surum mevcut: v${up.latestVersion} (Ana makinede imaji guncelleyin)`
+              : `New version available: v${up.latestVersion} (update the Docker image on the host)`
+            : isTr
+              ? `Yeni surum mevcut: v${up.latestVersion} (Ayarlar sekmesinden [6] ile guncelleyin)`
+              : `New version available: v${up.latestVersion} (Update in Settings tab via [6])`;
           state.statusType = "warn";
           render();
         }
@@ -1143,6 +1154,22 @@ export async function startInteractiveDashboard(): Promise<void> {
       rightText: "github.com/djtvyutube/Mssh",
       isAction: true,
       onActivate: async () => {
+        if (isDocker()) {
+          if (isDockerWrapperActive()) {
+            setStatus(
+              isTr
+                ? "Docker imaji ana makinede guncelleniyor ve MSSH yeniden baslatiliyor..."
+                : "Rebuilding Docker image on host and restarting MSSH...",
+              "info"
+            );
+            render();
+            cleanupAndExit(DOCKER_UPDATE_EXIT_CODE);
+            return;
+          }
+          setStatus(dockerUpdateHelp(isTr), "warn");
+          render();
+          return;
+        }
         setStatus(
           isTr
             ? "GitHub deposundan en guncel surum indiriliyor ve kuruluyor..."
@@ -1167,7 +1194,7 @@ export async function startInteractiveDashboard(): Promise<void> {
     const isTr = cfg.lang === "tr";
     const allHosts = loadAllHosts();
     const keys = discoverSshKeys();
-    const cols = Math.max(60, termCols - 1);
+    const cols = Math.max(38, termCols - 1);
     hitboxes.clear();
 
     const lines: string[] = [];
@@ -1280,9 +1307,10 @@ export async function startInteractiveDashboard(): Promise<void> {
 
   const render = (): void => {
     if (inExternalProcess) return;
-    const termCols = Math.max(60, process.stdout.columns || 90);
+    const rawCols = process.stdout.columns || 90;
+    const termCols = Math.max(40, rawCols);
     const termRows = Math.max(20, process.stdout.rows || 25);
-    const cols = termCols - 1;
+    const cols = Math.max(38, termCols - 1);
 
     if (state.showOnboarding) {
       renderOnboardingScreen(termCols, termRows);
@@ -1320,40 +1348,52 @@ export async function startInteractiveDashboard(): Promise<void> {
       pushLine(bLine);
     }
 
-    const tabDefs: Array<{ id: ScreenTab; label: string }> = [
-      { id: "hosts", label: isTr ? "Sunucular" : "Servers" },
-      { id: "form", label: isTr ? "+ Sunucu Ekle" : "+ Add Server" },
-      { id: "scan", label: isTr ? "Tarama & Senk" : "Scan & Sync" },
-      { id: "keys", label: isTr ? "SSH Anahtarlari" : "SSH Keys" },
-      { id: "settings", label: isTr ? "Ayarlar & Guncelle" : "Settings & Update" }
-    ];
-
-    let tabLine = " ";
-    let currentCol = 2;
-    const tabSpans: Array<{ id: ScreenTab; colStart: number; colEnd: number }> = [];
-
-    for (const tb of tabDefs) {
-      const styled =
-        state.tab === tb.id ? theme.activeTab(tb.label) : theme.inactiveTab(tb.label);
-      const spanWidth = tb.label.length + 4; // "[ " + label + " ]"
-      tabSpans.push({
-        id: tb.id,
-        colStart: currentCol,
-        colEnd: currentCol + spanWidth - 1
-      });
-      tabLine += styled + " ";
-      currentCol += spanWidth + 1;
-    }
-
-    const quitPlain = isTr ? " [Q: Cikis] " : " [Q: Quit] ";
-    const quitColStart = currentCol;
-    const quitColEnd = currentCol + quitPlain.length;
-    tabLine += theme.danger(quitPlain);
+    const tabLayout = buildTabBarLayout<ScreenTab>(
+      [
+        {
+          id: "hosts",
+          fullLabel: isTr ? "Sunucular" : "Servers",
+          compactLabel: isTr ? "Sunucu" : "Hosts",
+          minimalLabel: isTr ? "Sun" : "Hst"
+        },
+        {
+          id: "form",
+          fullLabel: isTr ? "+ Sunucu Ekle" : "+ Add Server",
+          compactLabel: isTr ? "+Ekle" : "+Add",
+          minimalLabel: "+"
+        },
+        {
+          id: "scan",
+          fullLabel: isTr ? "Tarama & Senk" : "Scan & Sync",
+          compactLabel: isTr ? "Tarama" : "Scan",
+          minimalLabel: isTr ? "Tar" : "Scn"
+        },
+        {
+          id: "keys",
+          fullLabel: isTr ? "SSH Anahtarlari" : "SSH Keys",
+          compactLabel: isTr ? "Anahtar" : "Keys",
+          minimalLabel: isTr ? "Key" : "Key"
+        },
+        {
+          id: "settings",
+          fullLabel: isTr ? "Ayarlar & Guncelle" : "Settings & Update",
+          compactLabel: isTr ? "Ayar" : "Config",
+          minimalLabel: isTr ? "Ayr" : "Cfg"
+        }
+      ],
+      state.tab,
+      {
+        full: isTr ? "[Q: Cikis]" : "[Q: Quit]",
+        compact: isTr ? "[Q:Cikis]" : "[Q:Quit]",
+        minimal: "[Q]"
+      },
+      cols
+    );
 
     pushLine(" " + horizontalLine(cols - 2, "="));
-    const tabRowNum = pushLine(tabLine);
+    const tabRowNum = pushLine(tabLayout.line);
 
-    for (const sp of tabSpans) {
+    for (const sp of tabLayout.tabs) {
       hitboxes.register({
         id: `tab-${sp.id}`,
         row: tabRowNum,
@@ -1369,13 +1409,15 @@ export async function startInteractiveDashboard(): Promise<void> {
         }
       });
     }
-    hitboxes.register({
-      id: "tab-quit",
-      row: tabRowNum,
-      colStart: quitColStart,
-      colEnd: quitColEnd,
-      onClick: () => cleanupAndExit(0)
-    });
+    if (tabLayout.quit) {
+      hitboxes.register({
+        id: "tab-quit",
+        row: tabRowNum,
+        colStart: tabLayout.quit.colStart,
+        colEnd: tabLayout.quit.colEnd,
+        onClick: () => cleanupAndExit(0)
+      });
+    }
 
     if (state.tab === "hosts") {
       const grpText = `[Grup: ${state.selectedGroup}]`;
@@ -1390,36 +1432,41 @@ export async function startInteractiveDashboard(): Promise<void> {
         ? "Tikla | Ok+Enter | 1-9"
         : "Click | Arrows+Enter | 1-9";
 
-      const subRow = pushLine(
-        ` ${theme.accentBold(grpText)}  ${state.searchActive ? theme.highlight(searchText) : theme.muted(searchText)
-        }   ${theme.muted(navHint)}`
-      );
-      hitboxes.register({
-        id: "filter-group",
-        row: subRow,
-        colStart: 2,
-        colEnd: 2 + grpText.length + 1,
-        onClick: () => {
-          const all = loadAllHosts();
-          const groups = Array.from(
-            new Set(["ALL", ...all.map((h) => (h.group || "DEFAULT").toUpperCase())])
-          );
-          const idx = groups.indexOf(state.selectedGroup);
-          state.selectedGroup = groups[(idx + 1) % groups.length];
-          state.cursorByTab.hosts = 0;
-          render();
-        }
+      const subBuilder = new InlineRowBuilder<() => void>(cols);
+      subBuilder.appendText(" ");
+      subBuilder.appendButton("filter-group", theme.accentBold(grpText), () => {
+        const all = loadAllHosts();
+        const groups = Array.from(
+          new Set(["ALL", ...all.map((h) => (h.group || "DEFAULT").toUpperCase())])
+        );
+        const idx = groups.indexOf(state.selectedGroup);
+        state.selectedGroup = groups[(idx + 1) % groups.length];
+        state.cursorByTab.hosts = 0;
+        render();
       });
-      hitboxes.register({
-        id: "filter-search",
-        row: subRow,
-        colStart: 5 + grpText.length,
-        colEnd: 5 + grpText.length + searchText.length + 2,
-        onClick: () => {
+      subBuilder.appendText("  ");
+      subBuilder.appendButton(
+        "filter-search",
+        state.searchActive ? theme.highlight(searchText) : theme.muted(searchText),
+        () => {
           state.searchActive = true;
           render();
         }
-      });
+      );
+      subBuilder.appendText("   ");
+      subBuilder.appendText(theme.muted(navHint));
+
+      const builtSub = subBuilder.build();
+      const subRow = pushLine(builtSub.line);
+      for (const sp of builtSub.spans) {
+        hitboxes.register({
+          id: sp.id,
+          row: subRow,
+          colStart: sp.colStart,
+          colEnd: sp.colEnd,
+          onClick: sp.data
+        });
+      }
     } else if (state.tab === "form") {
       const title = state.form.editingOriginalAlias
         ? isTr
@@ -1526,23 +1573,27 @@ export async function startInteractiveDashboard(): Promise<void> {
       const actions: Array<{ id: string; label: string; run: () => void | Promise<void> }> = [
         {
           id: "act-connect",
-          label: isTr ? " [Baglan:Enter] " : " [Connect:Enter] ",
+          label: isTr ? "[Baglan:Enter]" : "[Connect:Enter]",
           run: async () => {
             const h = getSelectedHost();
             if (h) await connectToHost(h);
           }
         },
-        {
-          id: "act-win",
-          label: isTr ? " [Pencere:W] " : " [Window:W] ",
-          run: async () => {
-            const h = getSelectedHost();
-            if (h) await connectToHost(h, "window");
-          }
-        },
+        ...(isDocker()
+          ? []
+          : [
+              {
+                id: "act-win",
+                label: isTr ? "[Pencere:W]" : "[Window:W]",
+                run: async () => {
+                  const h = getSelectedHost();
+                  if (h) await connectToHost(h, "window");
+                }
+              }
+            ]),
         {
           id: "act-sftp",
-          label: " [SFTP:F] ",
+          label: "[SFTP:F]",
           run: async () => {
             const h = getSelectedHost();
             if (h) await openSftpToHost(h);
@@ -1550,7 +1601,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "act-pin",
-          label: isTr ? " [Sabitle:S] " : " [Pin:S] ",
+          label: isTr ? "[Sabitle:S]" : "[Pin:S]",
           run: () => {
             const h = getSelectedHost();
             if (!h) return;
@@ -1566,7 +1617,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "act-clone",
-          label: isTr ? " [Kopyala:C] " : " [Clone:C] ",
+          label: isTr ? "[Kopyala:C]" : "[Clone:C]",
           run: () => {
             const h = getSelectedHost();
             if (h) openAddForm(h, true);
@@ -1574,7 +1625,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "act-edit",
-          label: isTr ? " [Duzenle:E] " : " [Edit:E] ",
+          label: isTr ? "[Duzenle:E]" : "[Edit:E]",
           run: () => {
             const h = getSelectedHost();
             if (h) openAddForm(h, false);
@@ -1582,14 +1633,14 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "act-test",
-          label: " [Test:T] ",
+          label: "[Test:T]",
           run: async () => {
             await triggerHostTest();
           }
         },
         {
           id: "act-del",
-          label: isTr ? " [Sil:D] " : " [Del:D] ",
+          label: isTr ? "[Sil:D]" : "[Del:D]",
           run: () => {
             const h = getSelectedHost();
             if (!h) return;
@@ -1604,54 +1655,41 @@ export async function startInteractiveDashboard(): Promise<void> {
         }
       ];
 
-      let btnLine = " ";
-      let bCol = 2;
-      const btnSpans: Array<{
-        id: string;
-        colStart: number;
-        colEnd: number;
-        run: () => void | Promise<void>;
-      }> = [];
-
+      const btnBuilder = new InlineRowBuilder<() => void | Promise<void>>(cols);
+      btnBuilder.appendText(" ");
       for (const act of actions) {
-        const w = act.label.length;
-        if (bCol + w > cols - 1) break;
-        btnSpans.push({ id: act.id, colStart: bCol, colEnd: bCol + w - 1, run: act.run });
-        btnLine += theme.inactiveTab(act.label.trim()) + " ";
-        bCol += w + 1;
+        if (!btnBuilder.appendButton(act.id, theme.inactiveTab(act.label), act.run)) {
+          break;
+        }
+        btnBuilder.appendText(" ");
       }
 
-      const btnRow = pushLine(btnLine);
-      for (const sp of btnSpans) {
+      const builtBtns = btnBuilder.build();
+      const btnRow = pushLine(builtBtns.line);
+      for (const sp of builtBtns.spans) {
         hitboxes.register({
           id: sp.id,
           row: btnRow,
           colStart: sp.colStart,
           colEnd: sp.colEnd,
-          onClick: () => sp.run()
+          onClick: () => sp.data()
         });
       }
     } else if (state.tab === "form") {
-      const saveLbl = isTr ? " [ KAYDET (F2) ] " : " [ SAVE (F2) ] ";
-      const connLbl = isTr ? " [ KAYDET VE BAGLAN ] " : " [ SAVE & CONNECT ] ";
-      const clrLbl = isTr ? " [ ALANI TEMIZLE ] " : " [ CLEAR FIELD ] ";
-      const backLbl = isTr ? " [ <- VAZGEC (ESC) ] " : " [ <- CANCEL (ESC) ] ";
-
-      let bCol = 2;
-      const fBtns = [
+      const fBtns: Array<{ id: string; lbl: string; fn: () => void | Promise<void> }> = [
         {
           id: "f-save",
-          lbl: saveLbl,
+          lbl: isTr ? "[ KAYDET (F2) ]" : "[ SAVE (F2) ]",
           fn: () => saveFormAndOptionallyConnect(false)
         },
         {
           id: "f-conn",
-          lbl: connLbl,
+          lbl: isTr ? "[ KAYDET VE BAGLAN ]" : "[ SAVE & CONNECT ]",
           fn: () => saveFormAndOptionallyConnect(true)
         },
         {
           id: "f-clr",
-          lbl: clrLbl,
+          lbl: isTr ? "[ ALANI TEMIZLE ]" : "[ CLEAR FIELD ]",
           fn: () => {
             const prop = getFormTextFieldProp(state.cursorByTab.form || 0);
             if (prop) {
@@ -1662,7 +1700,7 @@ export async function startInteractiveDashboard(): Promise<void> {
         },
         {
           id: "f-back",
-          lbl: backLbl,
+          lbl: isTr ? "[ <- VAZGEC (ESC) ]" : "[ <- CANCEL (ESC) ]",
           fn: () => {
             state.tab = "hosts";
             render();
@@ -1670,39 +1708,46 @@ export async function startInteractiveDashboard(): Promise<void> {
         }
       ];
 
-      let lineStr = " ";
-      const spans: Array<{ id: string; c1: number; c2: number; fn: () => void | Promise<void> }> = [];
+      const fBuilder = new InlineRowBuilder<() => void | Promise<void>>(cols);
+      fBuilder.appendText(" ");
       for (const b of fBtns) {
-        if (bCol + b.lbl.length > cols - 1) break;
-        spans.push({ id: b.id, c1: bCol, c2: bCol + b.lbl.length - 1, fn: b.fn });
-        lineStr += theme.inactiveTab(b.lbl.trim()) + " ";
-        bCol += b.lbl.length + 1;
+        if (!fBuilder.appendButton(b.id, theme.inactiveTab(b.lbl), b.fn)) {
+          break;
+        }
+        fBuilder.appendText(" ");
       }
-      const fRow = pushLine(lineStr);
-      for (const s of spans) {
+      const builtFormBtns = fBuilder.build();
+      const fRow = pushLine(builtFormBtns.line);
+      for (const sp of builtFormBtns.spans) {
         hitboxes.register({
-          id: s.id,
+          id: sp.id,
           row: fRow,
-          colStart: s.c1,
-          colEnd: s.c2,
-          onClick: () => s.fn()
+          colStart: sp.colStart,
+          colEnd: sp.colEnd,
+          onClick: () => sp.data()
         });
       }
     } else {
       const backLabel = isTr
-        ? " [ <- Sunucu Listesine Don (ESC) ] "
-        : " [ <- Back to Server List (ESC) ] ";
-      const backRow = pushLine(` ${theme.inactiveTab(backLabel.trim())}`);
-      hitboxes.register({
-        id: "btn-back-hosts",
-        row: backRow,
-        colStart: 2,
-        colEnd: 2 + backLabel.length,
-        onClick: () => {
-          state.tab = "hosts";
-          render();
-        }
+        ? "[ <- Sunucu Listesine Don (ESC) ]"
+        : "[ <- Back to Server List (ESC) ]";
+      const backBuilder = new InlineRowBuilder<() => void>(cols);
+      backBuilder.appendText(" ");
+      backBuilder.appendButton("btn-back-hosts", theme.inactiveTab(backLabel), () => {
+        state.tab = "hosts";
+        render();
       });
+      const builtBack = backBuilder.build();
+      const backRow = pushLine(builtBack.line);
+      for (const sp of builtBack.spans) {
+        hitboxes.register({
+          id: sp.id,
+          row: backRow,
+          colStart: sp.colStart,
+          colEnd: sp.colEnd,
+          onClick: sp.data
+        });
+      }
     }
 
     pushLine(" " + horizontalLine(cols - 2, "="));

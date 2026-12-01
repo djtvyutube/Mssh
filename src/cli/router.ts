@@ -36,6 +36,12 @@ import {
   upsertHost
 } from "../core/store";
 import { AnimationMode, HandoffMode, LanguageCode, PortForwardRule } from "../core/types";
+import {
+  DOCKER_UPDATE_EXIT_CODE,
+  dockerUpdateHelp,
+  isDocker,
+  isDockerWrapperActive
+} from "../core/runtime";
 import { checkRemoteVersion, performSelfUpdate } from "../core/updater";
 import { getMcpClientConfigSnippet, startMcpServer } from "../mcp/server";
 import { startInteractiveDashboard } from "../tui/dashboard";
@@ -245,6 +251,19 @@ export async function runCli(argv: string[]): Promise<void> {
   if (first === "update" || first === "upgrade" || first === "self-update") {
     const cfg = getConfig();
     const isTr = cfg.lang === "tr";
+    if (isDocker()) {
+      if (isDockerWrapperActive()) {
+        process.exit(DOCKER_UPDATE_EXIT_CODE);
+      }
+      const dv = await checkRemoteVersion(4000);
+      if (dv.latestVersion) {
+        process.stdout.write(
+          `${theme.infoTag()} ${isTr ? "Mevcut surum" : "Current"}: v${dv.currentVersion} | GitHub: v${dv.latestVersion}\n`
+        );
+      }
+      process.stdout.write(`${theme.warnTag()} ${dockerUpdateHelp(isTr)}\n`);
+      return;
+    }
     process.stdout.write(
       `${theme.infoTag()} ${
         isTr

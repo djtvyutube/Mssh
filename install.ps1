@@ -1,11 +1,19 @@
 # MSSH Automated Installer for Windows 10, Windows 11, and Windows Server
+param(
+    [switch]$Docker
+)
 $ErrorActionPreference = "Stop"
+
+$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($Docker) {
+    & (Join-Path $RepoRoot "docker-install.ps1")
+    exit $LASTEXITCODE
+}
 
 Write-Host "================================================================"
 Write-Host " MSSH // INSTALLER FOR WINDOWS (WIN10 / WIN11 / WINDOWS SERVER)"
 Write-Host "================================================================"
 
-$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoRoot
 
 # 1. Check Node.js

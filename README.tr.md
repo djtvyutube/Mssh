@@ -1,11 +1,11 @@
 # MSSH - SSH Bağlantı Menüsü, Anahtar Yöneticisi ve MCP Sunucusu
 
 ```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.3 - SSH BAGLANTI MENUSU
-  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SISTEM    : Windows 10 / 11 / Server & Tum Linux Dagitimlari
+  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.4 - SSH BAGLANTI MENUSU
+  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SISTEM    : Windows 10 / 11 / Server, Linux & Docker
   ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [HAZIR]
   ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  KAYITLAR  : Sunucular & SSH Anahtarlari
-  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MOD       : Mevcut Terminal / Yeni Pencere
+  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MOD       : Mevcut Terminal / Yeni Pencere / Docker
   ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝  +----------------------------------------------------------
 ```
 
@@ -22,7 +22,8 @@ MSSH, Windows ve Linux'ta SSH sunucularını yönetmek için komut satırı arac
 - **Bağlanınca kapanır**: Bağlantıyı yerel OpenSSH istemcisine (`ssh` / `ssh.exe`) devredip çıkar. Arka planda çalışmaz.
 - **İlk açılışta içe aktarma**: Güncelleme kontrolü yapar ve `~/.ssh/config`, `~/.ssh/known_hosts`, terminal geçmişi (PowerShell, Bash, Zsh, Fish) ve PuTTY kayıtlarındaki bağlantıları eklemeyi önerir.
 - **LAN tarama**: Yerel `/24` ağındaki açık SSH portlarını tarar, banner ve cihaz adını okur, listeye ekler (menüde `N` veya `mssh scan --add`).
-- **Kendini güncelleme**: `4:AYARLAR` sekmesinde `U` veya `mssh update`.
+- **Kendini güncelleme**: Ayarlar sekmesinde `[6]` veya `mssh update` (hem yerel kurulumda hem de Docker başlatıcısı ile kurulumda çalışır).
+- **Docker modu**: Bilgisayara Node.js veya Git kurmadan MSSH'yi Docker içinde çalıştırır; herhangi bir terminalde `mssh` yazınca doğrudan açılır.
 - **Dil (`TR` / `EN`)**: İşletim sisteminden algılanır. Ayarlarda `L` veya `mssh config set lang tr|en` ile değişir.
 - **SSH anahtarları**: Anahtarları listeler, üretir, izinleri onarır (`icacls` / `chmod 600`) ve public key'i sunucuya yükler (`mssh key deploy`).
 - **MCP sunucusu** (`mssh mcp`): Yapay zeka araçları sunucuları listeleyebilir, ağ tarayabilir, bağlantı açabilir ve komut çalıştırabilir.
@@ -223,6 +224,108 @@ cd Mssh
 chmod +x install.sh
 ./install.sh
 ```
+
+---
+
+## 3B. Docker ile Kurulum (Bilgisayara Node.js veya Git Kurmadan)
+
+Aracı doğrudan bilgisayarınıza kurmak istemiyorsanız MSSH'yi Docker içinde çalıştırabilirsiniz. Docker kurulum scripti `mssh:latest` imajını derler ve `PATH` içine hafif bir `mssh` başlatıcısı yerleştirir. Böylece Docker üzerinden kurulsa bile herhangi bir terminalde `mssh` yazdığınızda doğrudan açılır.
+
+### Seçenek A: Tek Komutla Docker Kurulumu (Git ve Node.js Gerekmez)
+
+#### Linux ve macOS
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/djtvyutube/Mssh/main/docker-install.sh | sh
+```
+
+#### Windows (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/djtvyutube/Mssh/main/docker-install.ps1 | iex
+```
+
+### Seçenek B: Depoyu Klonlayarak Docker Kurulumu
+
+#### Linux ve macOS
+
+```bash
+git clone https://github.com/djtvyutube/Mssh.git
+cd Mssh
+chmod +x docker-install.sh
+./docker-install.sh
+# veya: ./install.sh --docker
+```
+
+#### Windows (CMD / PowerShell)
+
+```powershell
+git clone https://github.com/djtvyutube/Mssh.git
+cd Mssh
+.\docker-install.cmd
+# veya: .\install.cmd --docker
+```
+
+Kurulumdan sonra yeni bir terminal açıp `mssh`, `mssh prod-api`, `mssh ls`, `mssh doctor` veya `mssh mcp` komutlarını yerel kurulumdaki gibi kullanabilirsiniz.
+
+### Seçenek C: Docker Compose veya Manuel `docker run`
+
+`docker compose` ile:
+
+```bash
+docker compose build
+docker compose run --rm mssh
+```
+
+Manuel `docker run` (Linux):
+
+```bash
+docker build -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+docker run --rm -it --network host \
+  -e TERM=xterm-256color \
+  -v "$HOME/.mssh:/root/.mssh" \
+  -v "$HOME/.ssh:/root/.ssh" \
+  mssh:latest
+```
+
+Manuel `docker run` (Windows PowerShell):
+
+```powershell
+docker build -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+docker run --rm -it --add-host=host.docker.internal:host-gateway `
+  -e TERM=xterm-256color `
+  -v "${env:USERPROFILE}\.mssh:/root/.mssh" `
+  -v "${env:USERPROFILE}\.ssh:/root/.ssh" `
+  mssh:latest
+```
+
+### Docker Modunda Kalıcı Veriler, SSH Anahtarları ve Ağ Davranışı
+
+- **Kayıtlı sunucular ve ayarlar**: Ana makinedeki `~/.mssh` (Windows: `%USERPROFILE%\.mssh`) klasörü container içinde `/root/.mssh` olarak bağlanır. Container kapansa veya güncellense de veriler korunur.
+- **SSH anahtarları ve `~/.ssh/config`**: Ana makinedeki `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) klasörü `/root/.ssh` olarak bağlanır. Windows Docker Desktop üzerinde NTFS bağlantısı anahtar izinlerini `0777` gösterse bile MSSH, `ssh` veya `sftp` başlatmadan önce anahtarın `0600` izinli bir kopyasını `/tmp` içine alır; OpenSSH izin hatası vermez.
+- **SSH agent yönlendirme**: Linux'ta `SSH_AUTH_SOCK` aktifse başlatıcı soketi otomatik bağlar. macOS Docker Desktop'ta `/run/host-services/ssh-auth.sock` otomatik bağlanır.
+- **Ağ erişimi**: Linux'ta başlatıcı `--network host` kullanır; bu sayede LAN tarama (`mssh scan`) ve `localhost` bağlantıları doğrudan çalışır. Windows ve macOS'ta bridge ağı kullanılır ve `host.docker.internal` otomatik eklenir; ana makinedeki servislere erişmek için `host.docker.internal` adresini kullanabilirsiniz.
+- **Yeni pencere modu (`-w`)**: Container içinden ana makinede yeni terminal penceresi açılamadığı için MSSH otomatik olarak mevcut terminalde bağlanır.
+
+### Docker İçindeyken MSSH Nasıl Güncellenir?
+
+`--rm` ile çalışan container dosya sistemi geçicidir; container içindeki dosyaları değiştirmek çıkışta kaybolur. Bu yüzden Docker güncellemesi iki şekilde yapılır:
+
+1. **Docker başlatıcısı (`docker-install.sh` / `docker-install.cmd`) ile kurulduysa**:
+   - Ana makine terminalinde `mssh update` çalıştırın, **veya**
+   - MSSH menüsü içinden **Ayarlar & Guncelle** sekmesine girip **`[6]`** seçeneğini çalıştırın. MSSH ana makinedeki başlatıcıya güncelleme sinyali vererek çıkar; başlatıcı `mssh:latest` imajını GitHub'dan `--no-cache` ile yeniden derler ve MSSH'yi yeni sürümle otomatik yeniden açar.
+2. **Manuel `docker run` veya `docker compose` ile kullanılıyorsa**:
+   ```bash
+   docker build --no-cache -t mssh:latest https://github.com/djtvyutube/Mssh.git#main
+   # veya docker compose ile:
+   docker compose build --no-cache
+   ```
+
+### Docker Başlatıcısı Ortam Değişkenleri
+
+- `MSSH_DOCKER_IMAGE`: İmaj adını/etiketini değiştirir (varsayılan: `mssh:latest`).
+- `MSSH_DOCKER_REPO`: Güncelleme sırasında kullanılan Git adresini değiştirir (varsayılan: `https://github.com/djtvyutube/Mssh.git#main`).
+- `MSSH_DOCKER_PULL=1`: `mssh update` sırasında `docker build` yerine `docker pull $MSSH_DOCKER_IMAGE` çalıştırır (özel registry kullananlar için).
 
 ---
 

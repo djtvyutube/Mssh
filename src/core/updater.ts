@@ -3,7 +3,8 @@ import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
-import { MSSH_VERSION } from "./store";
+import { dockerUpdateHelp, isDocker } from "./runtime";
+import { getConfig, MSSH_VERSION } from "./store";
 
 const REPO_GIT_URL = "https://github.com/djtvyutube/Mssh.git";
 const RAW_PACKAGE_JSON_URL =
@@ -101,6 +102,14 @@ export async function performSelfUpdate(): Promise<{
   newVersion: string;
   message: string;
 }> {
+  if (isDocker()) {
+    return {
+      success: false,
+      previousVersion: MSSH_VERSION,
+      newVersion: MSSH_VERSION,
+      message: dockerUpdateHelp(getConfig().lang === "tr")
+    };
+  }
   const check = await checkRemoteVersion(5000);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mssh-update-"));
 
