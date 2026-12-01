@@ -28,7 +28,6 @@ export function detectOpenSshVersion(): string | null {
       return cachedSshVersion;
     }
   } catch {
-    // ssh binary not found
   }
   cachedSshVersion = null;
   return null;
@@ -44,9 +43,6 @@ export function resolveIdentityFilePath(identityFile?: string): string | undefin
   return path.resolve(trimmed);
 }
 
-/**
- * Deterministically translates an MSSH HostProfile into native OpenSSH CLI arguments.
- */
 export function buildSshArgs(host: HostProfile, extraArgs: string[] = []): string[] {
   const args: string[] = [];
 
@@ -182,7 +178,7 @@ export async function testHostConnection(
   const sshVersion = detectOpenSshVersion();
   const sshBinaryFound = Boolean(sshVersion);
   if (!sshBinaryFound) {
-    errors.push("Native OpenSSH client ('ssh') not found in system PATH.");
+    errors.push("OpenSSH client ('ssh') not found in PATH.");
   }
 
   let dnsResolved = false;
@@ -264,10 +260,6 @@ function commandExists(cmd: string): boolean {
   }
 }
 
-/**
- * Spawns a new OS terminal window running native OpenSSH and immediately detaches
- * so MSSH can exit completely with 0 MB resident memory.
- */
 export function launchInNewTerminalWindow(
   host: HostProfile,
   extraArgs: string[] = []
@@ -277,7 +269,6 @@ export function launchInNewTerminalWindow(
 
   try {
     if (process.platform === "win32") {
-      // Prefer Windows Terminal (wt.exe) if installed, otherwise native cmd start
       if (commandExists("wt.exe")) {
         const child = spawn(
           "wt.exe",
@@ -302,7 +293,6 @@ export function launchInNewTerminalWindow(
       return { launched: true, method: "Windows Console (cmd.exe /c start)" };
     }
 
-    // Linux / POSIX Terminal Emulators
     if (process.env.TMUX && commandExists("tmux")) {
       const child = spawn("tmux", ["new-window", "-n", `mssh:${host.alias}`, "ssh", ...sshArgs], {
         detached: true,
@@ -355,9 +345,6 @@ export interface ConnectHandoffOptions {
   skipAnimation?: boolean;
 }
 
-/**
- * Initiates the SSH connection for a host profile and terminates MSSH completely.
- */
 export async function executeConnectionHandoff(
   host: HostProfile,
   options: ConnectHandoffOptions = {}
@@ -366,7 +353,6 @@ export async function executeConnectionHandoff(
   const mode: HandoffMode = options.mode || cfg.handoffMode || "inline";
   const extraArgs = options.extraArgs || [];
 
-  // Auto-repair private key permissions if needed before OpenSSH runs
   const resolvedKey = resolveIdentityFilePath(host.identityFile);
   if (resolvedKey && fs.existsSync(resolvedKey)) {
     const perm = checkKeyPermissions(resolvedKey);
@@ -402,7 +388,6 @@ export async function executeConnectionHandoff(
   const handoffFile = process.env.MSSH_HANDOFF_FILE;
   const handoffFormat = process.env.MSSH_HANDOFF_FORMAT || (process.platform === "win32" ? "cmd" : "posix");
 
-  // Zero-Residency Handoff via OS wrapper (mssh / mssh.cmd)
   if (handoffFile) {
     const cmdLine =
       handoffFormat === "cmd"
@@ -412,11 +397,8 @@ export async function executeConnectionHandoff(
     process.exit(0);
   }
 
-  // Fallback when invoked via 'node dist/cli.js' without wrapper:
-  // Ignore SIGINT in Node so Ctrl+C goes strictly to the native ssh child process
   process.removeAllListeners("SIGINT");
   process.on("SIGINT", () => {
-    // Passed directly to foreground process group (ssh)
   });
 
   const res = spawnSync("ssh", sshArgs, {
@@ -446,10 +428,6 @@ export function buildSftpArgs(host: HostProfile): string[] {
   return args;
 }
 
-/**
- * Hands over the terminal to native OpenSSH 'sftp' for interactive file transfer
- * and terminates MSSH completely.
- */
 export async function executeSftpHandoff(host: HostProfile): Promise<never> {
   const resolvedKey = resolveIdentityFilePath(host.identityFile);
   if (resolvedKey && fs.existsSync(resolvedKey)) {
@@ -466,7 +444,7 @@ export async function executeSftpHandoff(host: HostProfile): Promise<never> {
     process.env.MSSH_HANDOFF_FORMAT || (process.platform === "win32" ? "cmd" : "posix");
 
   process.stdout.write(
-    `${theme.execTag()} Opening native SFTP session to ${theme.accentBold(host.alias)} (${host.user}@${host.hostname}:${host.port})...\n`
+    `${theme.execTag()} Opening SFTP session to ${theme.accentBold(host.alias)} (${host.user}@${host.hostname}:${host.port})...\n`
   );
 
   if (handoffFile) {
@@ -494,10 +472,6 @@ export interface RemoteCommandExecResult {
   durationMs: number;
 }
 
-/**
- * Executes a non-interactive command on a remote host via native OpenSSH
- * (used by the MCP server when remote execution is permitted).
- */
 export function executeRemoteCommandViaSsh(
   host: HostProfile,
   command: string,
@@ -534,7 +508,6 @@ export function executeRemoteCommandViaSsh(
     "-o",
     `ConnectTimeout=${cfg.connectTimeoutSec || 10}`
   ]);
-  // Replace or append the remote command as the final argument
   if (host.remoteCommand && host.remoteCommand.trim()) {
     sshArgs[sshArgs.length - 1] = normalizedCmd;
   } else {

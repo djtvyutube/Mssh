@@ -95,11 +95,6 @@ export function checkRemoteVersion(timeoutMs = 3500): Promise<UpdateCheckResult>
   });
 }
 
-/**
- * Fetches the latest commit/release from https://github.com/djtvyutube/Mssh
- * and runs the platform installer (install.cmd on Windows, install.sh on Linux)
- * to update MSSH in-place.
- */
 export async function performSelfUpdate(): Promise<{
   success: boolean;
   previousVersion: string;
@@ -136,7 +131,6 @@ export async function performSelfUpdate(): Promise<{
       ) as { version?: string };
       if (pkgRaw.version) remoteVer = pkgRaw.version;
     } catch {
-      // Ignore
     }
 
     const isWin = process.platform === "win32";
@@ -171,7 +165,6 @@ export async function performSelfUpdate(): Promise<{
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   }
 }

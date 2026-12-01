@@ -51,9 +51,6 @@ export function formatForwardsInput(forwards: PortForwardRule[]): string {
     .join(", ");
 }
 
-/**
- * Interactive step-by-step console wizard for adding or editing an SSH Host Profile.
- */
 export async function runHostFormWizard(existing?: HostProfile): Promise<HostProfile | null> {
   const cfg = getConfig();
   const isTr = cfg.lang === "tr";
@@ -112,7 +109,6 @@ export async function runHostFormWizard(existing?: HostProfile): Promise<HostPro
     );
     const port = Number(portRaw) || 22;
 
-    // Interactive SSH Key Selection
     process.stdout.write(
       `\n ${theme.muted(isTr ? "Mevcut SSH Anahtarlari (~/.ssh):" : "Discovered SSH Keys (~/.ssh):")}\n`
     );
@@ -213,9 +209,6 @@ export async function runHostFormWizard(existing?: HostProfile): Promise<HostPro
   }
 }
 
-/**
- * Interactive wizard for generating a new SSH key pair via native ssh-keygen.
- */
 export async function runKeyGenWizard(): Promise<SshKeyInfo | null> {
   const cfg = getConfig();
   const isTr = cfg.lang === "tr";

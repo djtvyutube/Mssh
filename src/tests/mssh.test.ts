@@ -26,7 +26,7 @@ import {
 } from "../core/store";
 import { processJsonRpcRequest } from "../mcp/server";
 import { createDefaultFormDraft, getFormTextFieldProp } from "../tui/dashboard";
-import { HitboxRegistry, parseTerminalInputChunk } from "../tui/input";
+import { HitboxRegistry, TerminalInputBuffer, parseTerminalInputChunk } from "../tui/input";
 import { renderBannerLines } from "../ui/banner";
 import { clampAnsi, stripAnsi } from "../ui/theme";
 
@@ -101,13 +101,11 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.ok(fuzzy);
     assert.equal(fuzzy.alias, "staging-db");
 
-    // Encrypted Export & Import
     const backupFile = path.join(tmpRoot, "encrypted-backup.json");
     const secret = "Turksat-Mssh-Unit-Test-Key-2026!";
     const exportedCount = exportProfilesToFile(backupFile, secret);
     assert.equal(exportedCount, 2);
 
-    // Clear and restore
     removeHost("prod-api");
     removeHost("staging-db");
     assert.equal(listHosts().length, 0);
@@ -173,7 +171,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.ok(tools.some((tool) => tool.name === "mssh_list_hosts"));
     assert.ok(tools.some((tool) => tool.name === "mssh_exec_command"));
 
-    // Add host via MCP tool call
     const addCall = await processJsonRpcRequest({
       jsonrpc: "2.0",
       id: 3,
@@ -191,7 +188,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     });
     assert.ok(addCall);
 
-    // Attempt remote command on host where allowMcpExec is false -> must be blocked
     const blockedExecCall = await processJsonRpcRequest({
       jsonrpc: "2.0",
       id: 4,
@@ -213,7 +209,15 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.ok(execResult.content[0].text.includes("disabled"));
   });
 
-  await t.test("5. Bilingual banner rendering, history parser, LAN IP expander, and zero-emoji audit", () => {
+  await t.test("6. Split mouse sequences are buffered", () => {
+    const buf = new TerminalInputBuffer();
+    assert.equal(buf.push(Buffer.from("\x1b[<0;1", "utf8")).length, 0);
+    const ev = buf.push(Buffer.from("2;5M", "utf8"));
+    assert.equal(ev.length, 1);
+    assert.deepEqual(ev[0], { type: "mouse-click", row: 5, col: 12, button: "left" });
+  });
+
+  await t.test("5. Banner rendering, history parser, LAN IP expander, emoji check", () => {
     const parsedCmd = parseSshCommandFromHistoryLine(
       "ssh -p 2222 -i ~/.ssh/id_ed25519 ubuntu@192.168.1.45",
       "root"
@@ -232,7 +236,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     const rangeIps = expandSubnetTargetToIps("10.0.0.10-15");
     assert.equal(rangeIps.length, 6);
 
-    // Verify SGR Mouse Click, Scroll Wheel, Arrow Keys, and Number Keys parsing
     const clickEvents = parseTerminalInputChunk(Buffer.from("\x1b[<0;12;5M", "utf8"));
     assert.equal(clickEvents.length, 1);
     assert.equal(clickEvents[0].type, "mouse-click");
@@ -261,12 +264,10 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.equal(arrowEvents[1].type === "key" && arrowEvents[1].name, "down");
     assert.equal(arrowEvents[2].type === "key" && arrowEvents[2].char, "1");
 
-    // Verify clampAnsi prevents line wrapping while preserving ANSI colors
     const clamped = clampAnsi("\x1b[1;38;5;45mABCDEFGHIJKLMNOPQRSTUVWXYZ\x1b[0m", 10);
     assert.equal(stripAnsi(clamped).length, 10);
     assert.equal(stripAnsi(clamped), "ABCDEFGHIJ");
 
-    // Verify SFTP argument builder and favorite pinning
     const sftpHost = findBestMatchingHost("staging-db");
     assert.ok(sftpHost);
     const sftpArgs = buildSftpArgs(sftpHost);
@@ -274,7 +275,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.equal(togglePinHost("staging-db"), true);
     assert.equal(listHosts()[0].alias, "staging-db");
 
-    // Verify Form text field mapping and bracketed paste input parsing
     assert.equal(getFormTextFieldProp(0), "alias");
     assert.equal(getFormTextFieldProp(1), "hostname");
     assert.equal(getFormTextFieldProp(2), "user");
@@ -297,7 +297,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     const lastEv = pastedEvents[pastedEvents.length - 1];
     assert.equal(lastEv.type === "key" && lastEv.name, "enter");
 
-    // Verify single-character keystrokes (letters, digits, backspace \x08 and \x7f)
     for (const ch of ["a", "Z", "1", "9", "-", ".", "@"]) {
       const single = parseTerminalInputChunk(Buffer.from(ch, "utf8"));
       assert.equal(single.length, 1);
@@ -335,7 +334,6 @@ test("MSSH Core & MCP Test Suite", async (t) => {
     assert.ok(enLines[0].includes("SSH CONNECTION MENU"));
     assert.equal(getConfig().lang, "en");
 
-    // Verify no unicode pictographic emojis exist in any source file
     const srcDir = path.resolve(__dirname, "..");
     const emojiRegex = /\p{Extended_Pictographic}/u;
     const scanDir = (dir: string) => {

@@ -20,9 +20,10 @@ Write-Host "[OK] Detected Node.js $NodeVer"
 # 2. Check OpenSSH Client
 $SshCmd = Get-Command ssh -ErrorAction SilentlyContinue
 if ($SshCmd) {
-    Write-Host "[OK] Detected Native OpenSSH Client: $($SshCmd.Source)"
-} else {
-    Write-Host "[WARN] Native 'ssh.exe' not found in PATH. Enable OpenSSH Client in Windows Features or install OpenSSH." -ForegroundColor Yellow
+    Write-Host "[OK] OpenSSH client found: $($SshCmd.Source)"
+}
+else {
+    Write-Host "[WARN] 'ssh.exe' not found in PATH. Enable OpenSSH Client in Windows Features or install OpenSSH." -ForegroundColor Yellow
 }
 
 # 3. Install dependencies & Build TypeScript
@@ -43,7 +44,7 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-# 4. Install self-contained runtime & zero-residency shims into %LOCALAPPDATA%\Programs\mssh
+# 4. Install runtime and shims into %LOCALAPPDATA%\Programs\mssh
 $InstallRoot = Join-Path $env:LOCALAPPDATA "Programs\mssh"
 $InstallBinDir = Join-Path $InstallRoot "bin"
 $InstallDistDir = Join-Path $InstallRoot "dist"
@@ -68,31 +69,96 @@ if (Test-Path $Ps1ShimPath) {
 
 Write-Host "[OK] Installed self-contained MSSH runtime & shims in: $InstallRoot"
 
-# 5. Ensure $InstallBinDir is in User PATH and Current Session PATH
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (-not $UserPath) { $UserPath = "" }
-$PathParts = $UserPath -split ";" | Where-Object { $_ -ne "" }
-$AlreadyInPath = $false
-foreach ($Part in $PathParts) {
-    if ($Part.TrimEnd('\') -ieq $InstallBinDir.TrimEnd('\')) {
-        $AlreadyInPath = $true
-        break
+# 5. Ensure $InstallBinDir is in User PATH, System PATH (if admin), and Current Session PATH
+try {
+    # 5a. Registry-level User Environment PATH
+    $UserPathReg = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+    if ($UserPathReg) {
+        $CurrentRegPath = [string]$UserPathReg.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $Parts = $CurrentRegPath -split ";" | Where-Object { $_.Trim() -ne "" }
+        $FoundInReg = $false
+        foreach ($p in $Parts) {
+            if ($p.TrimEnd('\') -ieq $InstallBinDir.TrimEnd('\')) {
+                $FoundInReg = $true
+                break
+            }
+        }
+        if (-not $FoundInReg) {
+            $NewRegPath = if ($CurrentRegPath -and -not $CurrentRegPath.EndsWith(";")) { "$CurrentRegPath;$InstallBinDir" } else { "$CurrentRegPath$InstallBinDir" }
+            $UserPathReg.SetValue("Path", $NewRegPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            Write-Host "[OK] Registered '$InstallBinDir' in Registry HKCU:\Environment PATH."
+        }
+        $UserPathReg.Close()
+    }
+}
+catch {
+    # Fallback to standard Environment API
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $UserPath) { $UserPath = "" }
+    $PathParts = $UserPath -split ";" | Where-Object { $_ -ne "" }
+    $AlreadyInPath = $false
+    foreach ($Part in $PathParts) {
+        if ($Part.TrimEnd('\') -ieq $InstallBinDir.TrimEnd('\')) {
+            $AlreadyInPath = $true
+            break
+        }
+    }
+    if (-not $AlreadyInPath) {
+        $NewUserPath = if ($UserPath.EndsWith(";") -or $UserPath -eq "") { "$UserPath$InstallBinDir" } else { "$UserPath;$InstallBinDir" }
+        [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
+        Write-Host "[OK] Registered '$InstallBinDir' in permanent User PATH."
     }
 }
 
-if (-not $AlreadyInPath) {
-    $NewUserPath = if ($UserPath.EndsWith(";") -or $UserPath -eq "") { "$UserPath$InstallBinDir" } else { "$UserPath;$InstallBinDir" }
-    [Environment]::SetEnvironmentVariable("Path", $NewUserPath, "User")
-    Write-Host "[OK] Registered '$InstallBinDir' in permanent User PATH."
-} else {
-    Write-Host "[OK] '$InstallBinDir' is already registered in permanent User PATH."
+# 5b. If running with Administrator privileges, also register in System PATH
+try {
+    $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($IsAdmin) {
+        $MachinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+        if ($MachinePath) {
+            $MDirParts = $MachinePath -split ";" | Where-Object { $_ -ne "" }
+            $InMachine = $false
+            foreach ($m in $MDirParts) {
+                if ($m.TrimEnd('\') -ieq $InstallBinDir.TrimEnd('\')) {
+                    $InMachine = $true
+                    break
+                }
+            }
+            if (-not $InMachine) {
+                $NewMachinePath = if ($MachinePath.EndsWith(";")) { "$MachinePath$InstallBinDir" } else { "$MachinePath;$InstallBinDir" }
+                [Environment]::SetEnvironmentVariable("Path", $NewMachinePath, "Machine")
+                Write-Host "[OK] Registered '$InstallBinDir' in permanent Machine (System) PATH."
+            }
+        }
+    }
 }
+catch {}
+
+# Broadcast WM_SETTINGCHANGE so newly opened shells immediately see the new PATH
+try {
+    Add-Type -Namespace Win32 -Name NativeMethods -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+public static extern System.IntPtr SendMessageTimeout(
+    System.IntPtr hWnd,
+    uint Msg,
+    System.UIntPtr wParam,
+    string lParam,
+    uint fuFlags,
+    uint uTimeout,
+    out System.UIntPtr lpdwResult);
+"@
+    $HWND_BROADCAST = [System.IntPtr]0xffff
+    $WM_SETTINGCHANGE = 0x001a
+    $result = [System.UIntPtr]::Zero
+    [Win32.NativeMethods]::SendMessageTimeout($HWND_BROADCAST, $WM_SETTINGCHANGE, [System.UIntPtr]::Zero, "Environment", 2, 5000, [ref]$result) | Out-Null
+}
+catch {}
 
 if (($env:Path -split ";") -notcontains $InstallBinDir) {
     $env:Path = "$InstallBinDir;$env:Path"
 }
 
-# 6. Also install zero-residency forwarder shims into npm global prefix (e.g. C:\nodejs)
+# 6. Install shims into the npm global prefix (e.g. C:\nodejs)
 # so 'mssh' works immediately in all open terminals via pure-ASCII paths
 try {
     $NpmPrefix = (& $NpmExe config get prefix).Trim()
@@ -108,7 +174,8 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $NpmPrefix "mssh"), $ForwardSh)
         Write-Host "[OK] Installed global shim in: $NpmPrefix"
     }
-} catch {}
+}
+catch {}
 
 Write-Host "================================================================"
 Write-Host " [OK] MSSH INSTALLATION COMPLETE"

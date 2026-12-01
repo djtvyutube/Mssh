@@ -42,21 +42,21 @@ export const MCP_TOOLS = [
   {
     name: "mssh_list_hosts",
     description:
-      "List all registered SSH host profiles in MSSH, optionally filtered by group, tag, or search query. Never exposes private key contents.",
+      "List saved SSH hosts. Optional filters: group, tag, query. Does not return private key contents.",
     inputSchema: {
       type: "object",
       properties: {
         group: {
           type: "string",
-          description: "Optional group filter (e.g. PROD, STAGING, DEV)"
+          description: "Group filter (e.g. PROD)"
         },
         tag: {
           type: "string",
-          description: "Optional tag filter"
+          description: "Tag filter"
         },
         query: {
           type: "string",
-          description: "Optional fuzzy search query across alias, hostname, user, description"
+          description: "Search alias, hostname, user, description"
         }
       }
     }
@@ -64,7 +64,7 @@ export const MCP_TOOLS = [
   {
     name: "mssh_get_host",
     description:
-      "Get full configuration details and the exact resolved native OpenSSH command for a specific host alias.",
+      "Get host details and the resolved ssh command.",
     inputSchema: {
       type: "object",
       properties: {
@@ -79,30 +79,30 @@ export const MCP_TOOLS = [
   {
     name: "mssh_add_host",
     description:
-      "Add or update an SSH host profile in MSSH and synchronize it with ~/.ssh/config.",
+      "Add or update a host and sync it to ~/.ssh/config.",
     inputSchema: {
       type: "object",
       properties: {
-        alias: { type: "string", description: "Unique short alias (e.g. prod-api)" },
-        hostname: { type: "string", description: "Server IP address or hostname" },
-        user: { type: "string", description: "SSH username (default: root or system user)" },
-        port: { type: "number", description: "SSH TCP port (default: 22)" },
-        identityFile: { type: "string", description: "Optional path to SSH private key file" },
-        proxyJump: { type: "string", description: "Optional bastion/jump host alias or user@host:port" },
+        alias: { type: "string", description: "Host alias (e.g. prod-api)" },
+        hostname: { type: "string", description: "IP address or hostname" },
+        user: { type: "string", description: "SSH user" },
+        port: { type: "number", description: "SSH port (default: 22)" },
+        identityFile: { type: "string", description: "Private key path" },
+        proxyJump: { type: "string", description: "Jump host alias or user@host:port" },
         forwards: {
           type: "string",
-          description: "Optional comma-separated port forwards (e.g. 'L:8080:localhost:80, D:1080')"
+          description: "Comma-separated port forwards (e.g. 'L:8080:localhost:80, D:1080')"
         },
-        group: { type: "string", description: "Group / environment label (e.g. PROD, STAGING, DEV)" },
+        group: { type: "string", description: "Group (e.g. PROD)" },
         tags: {
           type: "array",
           items: { type: "string" },
-          description: "Optional array of string tags"
+          description: "Tags"
         },
-        description: { type: "string", description: "Optional human-readable notes" },
+        description: { type: "string", description: "Notes" },
         allowMcpExec: {
           type: "boolean",
-          description: "Whether AI agents are permitted to execute non-interactive commands on this host"
+          description: "Allow mssh_exec_command on this host"
         }
       },
       required: ["alias", "hostname"]
@@ -110,7 +110,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "mssh_remove_host",
-    description: "Remove an SSH host profile from MSSH by alias.",
+    description: "Remove a host by alias.",
     inputSchema: {
       type: "object",
       properties: {
@@ -122,12 +122,12 @@ export const MCP_TOOLS = [
   {
     name: "mssh_test_host",
     description:
-      "Run non-destructive pre-flight diagnostics on a host: DNS resolution, TCP socket latency (ms), SSH key existence and OS permission checks.",
+      "Test a host: DNS resolution, TCP latency (ms), key file existence and permissions.",
     inputSchema: {
       type: "object",
       properties: {
         alias: { type: "string", description: "Host alias to test" },
-        timeoutMs: { type: "number", description: "TCP probe timeout in milliseconds (default: 4000)" }
+        timeoutMs: { type: "number", description: "TCP timeout in ms (default: 4000)" }
       },
       required: ["alias"]
     }
@@ -135,11 +135,11 @@ export const MCP_TOOLS = [
   {
     name: "mssh_launch_session",
     description:
-      "Open a new visible OS terminal window for the user connected directly to the specified SSH host via native OpenSSH.",
+      "Open a new terminal window connected to the host.",
     inputSchema: {
       type: "object",
       properties: {
-        alias: { type: "string", description: "Host alias to connect to in a new terminal window" }
+        alias: { type: "string", description: "Host alias" }
       },
       required: ["alias"]
     }
@@ -147,13 +147,13 @@ export const MCP_TOOLS = [
   {
     name: "mssh_exec_command",
     description:
-      "Execute a non-interactive shell command on a registered SSH host via native OpenSSH (BatchMode=yes) and return stdout, stderr, and exitCode. Subject to MSSH security policy.",
+      "Run a non-interactive command on a host (BatchMode=yes). Returns stdout, stderr, exitCode. Blocked commands are rejected.",
     inputSchema: {
       type: "object",
       properties: {
         alias: { type: "string", description: "Target host alias" },
         command: { type: "string", description: "Remote command to execute" },
-        timeoutMs: { type: "number", description: "Execution timeout in milliseconds (default: 30000)" }
+        timeoutMs: { type: "number", description: "Timeout in ms (default: 30000)" }
       },
       required: ["alias", "command"]
     }
@@ -161,7 +161,7 @@ export const MCP_TOOLS = [
   {
     name: "mssh_list_keys",
     description:
-      "List discovered SSH keys in ~/.ssh, including key type (ED25519/RSA), SHA256 fingerprint, public key (.pub), and OS file permission status. Strictly never reads private key contents.",
+      "List keys in ~/.ssh with type, SHA256 fingerprint, public key, and permission status. Does not read private keys.",
     inputSchema: {
       type: "object",
       properties: {}
@@ -170,17 +170,17 @@ export const MCP_TOOLS = [
   {
     name: "mssh_generate_key",
     description:
-      "Generate a new SSH key pair via native ssh-keygen and automatically lock down file permissions (chmod 600 / icacls).",
+      "Generate a key pair with ssh-keygen and set file permissions (chmod 600 / icacls).",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Key filename inside ~/.ssh/ (e.g. id_ed25519_prod)" },
+        name: { type: "string", description: "Key file name in ~/.ssh/ (e.g. id_ed25519_prod)" },
         type: {
           type: "string",
           enum: ["ed25519", "rsa", "ecdsa"],
           description: "Key algorithm (default: ed25519)"
         },
-        comment: { type: "string", description: "Optional key comment" }
+        comment: { type: "string", description: "Key comment" }
       },
       required: ["name"]
     }
@@ -188,20 +188,20 @@ export const MCP_TOOLS = [
   {
     name: "mssh_scan_network",
     description:
-      "Scan the local network (LAN subnet) for active SSH servers on port 22 (or custom port) and optionally add them to the MSSH host list.",
+      "Scan the LAN for SSH servers and optionally add them.",
     inputSchema: {
       type: "object",
       properties: {
-        subnet: { type: "string", description: "Optional subnet CIDR or range (e.g. 192.168.1.0/24)" },
+        subnet: { type: "string", description: "Subnet or range (e.g. 192.168.1.0/24)" },
         port: { type: "number", description: "SSH port to probe (default: 22)" },
-        addDiscovered: { type: "boolean", description: "Automatically add discovered hosts to MSSH" }
+        addDiscovered: { type: "boolean", description: "Add found hosts" }
       }
     }
   },
   {
     name: "mssh_import_previous_connections",
     description:
-      "Scan local shell histories (PowerShell, Bash, Zsh), ~/.ssh/config, ~/.ssh/known_hosts, and PuTTY sessions to import previous SSH connections into MSSH.",
+      "Import connections from shell history, ~/.ssh/config, ~/.ssh/known_hosts, and PuTTY.",
     inputSchema: {
       type: "object",
       properties: {}
@@ -530,12 +530,7 @@ export async function processJsonRpcRequest(
   };
 }
 
-/**
- * Starts the MSSH Model Context Protocol (MCP) server over stdio.
- * Supports both newline-delimited JSON-RPC (MCP standard) and Content-Length framing.
- */
 export function startMcpServer(): void {
-  // Ensure config store is initialized quietly
   getConfig();
 
   let buffer = "";

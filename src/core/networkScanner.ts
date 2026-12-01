@@ -53,7 +53,6 @@ export function expandSubnetTargetToIps(subnetOrRange?: string): string[] {
 
   const clean = subnetOrRange.trim();
 
-  // Format: 192.168.1.0/24 or 192.168.1.x
   const cidrMatch = clean.match(/^(\d+\.\d+\.\d+)\.\d+(?:\/24)?$/);
   if (cidrMatch && clean.includes("/24")) {
     const prefix = cidrMatch[1];
@@ -64,7 +63,6 @@ export function expandSubnetTargetToIps(subnetOrRange?: string): string[] {
     return ips;
   }
 
-  // Format: 192.168.1.1-50
   const rangeMatch = clean.match(/^(\d+\.\d+\.\d+)\.(\d+)-(\d+)$/);
   if (rangeMatch) {
     const prefix = rangeMatch[1];
@@ -77,7 +75,6 @@ export function expandSubnetTargetToIps(subnetOrRange?: string): string[] {
     return ips;
   }
 
-  // Format: 192.168.1 (3 octets -> scan .1 to .254)
   if (/^\d+\.\d+\.\d+$/.test(clean)) {
     const ips: string[] = [];
     for (let i = 1; i <= 254; i++) {
@@ -86,7 +83,6 @@ export function expandSubnetTargetToIps(subnetOrRange?: string): string[] {
     return ips;
   }
 
-  // Single IP
   if (/^\d+\.\d+\.\d+\.\d+$/.test(clean)) {
     return [clean];
   }
@@ -117,7 +113,6 @@ function probeSshHostOnIp(
 
     socket.once("connect", () => {
       latencyMs = Date.now() - start;
-      // Wait briefly (up to 180ms) for the SSH-2.0 banner greeting
       setTimeout(() => {
         finish({ ip, port, latencyMs, banner });
       }, 160);
@@ -138,9 +133,6 @@ function probeSshHostOnIp(
   });
 }
 
-/**
- * Scans the local network subnet in fast concurrent batches for active SSH servers.
- */
 export async function scanNetworkForSshServers(options?: {
   subnet?: string;
   port?: number;
@@ -175,7 +167,6 @@ export async function scanNetworkForSshServers(options?: {
             res.hostname = hostnames[0];
           }
         } catch {
-          // Reverse DNS not configured
         }
         discovered.push(res);
       }

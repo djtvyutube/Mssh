@@ -1,7 +1,3 @@
-/**
- * MSSH Utilitarian Terminal Theme & Zero-Flicker Frame Renderer
- * Strictly zero emojis. Uses pure ANSI color escapes and ASCII / CP437 box drawing.
- */
 
 const isNoColor = Boolean(process.env.NO_COLOR) || process.env.TERM === "dumb";
 
@@ -57,10 +53,6 @@ export function truncateVisible(input: string, maxLen: number): string {
   return plain.slice(0, maxLen - 3).join("") + "...";
 }
 
-/**
- * Clamps an ANSI-formatted string to at most `maxVisibleCols` visible characters
- * while preserving all color codes, preventing terminal line-wrapping.
- */
 export function clampAnsi(input: string, maxVisibleCols: number): string {
   if (maxVisibleCols <= 0) return "";
   const tokenRegex = /\x1b\[[0-9;?]*[A-Za-z]|[\s\S]/gu;
@@ -89,12 +81,6 @@ export function clampAnsi(input: string, maxVisibleCols: number): string {
   return out;
 }
 
-/**
- * Atomic, zero-flicker, zero-scroll terminal frame renderer.
- * Positions each row explicitly with \x1b[row;1H and clears to end of line (\x1b[K)
- * inside DEC 2026 Synchronized Output mode so the screen never flashes black
- * and never scrolls the top header off-screen.
- */
 export function renderFrameAtomic(lines: string[], termCols: number, termRows: number): void {
   const safeCols = Math.max(20, termCols - 1);
   const safeRows = Math.max(10, termRows);

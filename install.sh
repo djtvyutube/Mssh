@@ -64,11 +64,21 @@ case ":$PATH:" in
     echo "[OK] $TARGET_BIN is already in PATH."
     ;;
   *)
-    for RC in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
-      if [ -f "$RC" ]; then
-        if ! grep -q "$TARGET_BIN" "$RC" 2>/dev/null; then
-          printf '\n# MSSH CLI\nexport PATH="%s:$PATH"\n' "$TARGET_BIN" >> "$RC"
+    # Write to all standard user and login shell RC files across bash, zsh, dash, ash, fish
+    ADDED_ANY=0
+    for RC in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "$HOME/.profile" "$HOME/.config/fish/config.fish"; do
+      RC_DIR="$(dirname "$RC")"
+      [ -d "$RC_DIR" ] || mkdir -p "$RC_DIR" 2>/dev/null || true
+      if [ -f "$RC" ] || [ "$RC" = "$HOME/.bashrc" ] || [ "$RC" = "$HOME/.profile" ]; then
+        touch "$RC" 2>/dev/null || true
+        if [ -w "$RC" ] && ! grep -q "$TARGET_BIN" "$RC" 2>/dev/null; then
+          if [ "${RC##*.}" = "fish" ]; then
+            printf '\n# MSSH CLI\nfish_add_path "%s"\n' "$TARGET_BIN" >> "$RC"
+          else
+            printf '\n# MSSH CLI\nexport PATH="%s:$PATH"\n' "$TARGET_BIN" >> "$RC"
+          fi
           echo "[OK] Added $TARGET_BIN to $RC"
+          ADDED_ANY=1
         fi
       fi
     done

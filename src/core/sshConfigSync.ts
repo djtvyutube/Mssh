@@ -78,10 +78,6 @@ export function formatHostToSshConfigBlock(host: HostProfile): string {
   return lines.join("\n");
 }
 
-/**
- * Synchronizes MSSH host profiles into ~/.ssh/config inside a managed block
- * without touching any user-defined host entries outside the block.
- */
 export function syncToSshConfig(hosts: HostProfile[], customConfigPath?: string): string {
   const configPath = customConfigPath || getSshConfigPath();
   const sshDir = path.dirname(configPath);
@@ -97,7 +93,7 @@ export function syncToSshConfig(hosts: HostProfile[], customConfigPath?: string)
     hosts.length > 0
       ? [
           BEGIN_MARKER,
-          "# Automatically synchronized by MSSH (https://github.com/djtvyutube/Mssh)",
+          "# Synchronized by MSSH (https://github.com/djtvyutube/Mssh)",
           ...hosts.map(formatHostToSshConfigBlock),
           END_MARKER
         ].join("\n\n")
@@ -125,10 +121,6 @@ export function syncToSshConfig(hosts: HostProfile[], customConfigPath?: string)
   return configPath;
 }
 
-/**
- * Parses an OpenSSH ~/.ssh/config file and returns discovered Host profiles
- * (excluding wildcard Host * blocks).
- */
 export function parseSshConfigFile(customConfigPath?: string): Array<Partial<HostProfile> & { alias: string; hostname: string }> {
   const configPath = customConfigPath || getSshConfigPath();
   if (!fs.existsSync(configPath)) return [];

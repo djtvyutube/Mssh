@@ -54,7 +54,6 @@ function getKeyFingerprint(keyPath: string): { fingerprint?: string; type?: stri
       windowsHide: true
     });
     if (res.status === 0 && res.stdout) {
-      // Format: 256 SHA256:... comment (ED25519)
       const line = res.stdout.trim().split(/\r?\n/)[0] || "";
       const match = line.match(/^(\d+)\s+(SHA256:[^\s]+|MD5:[^\s]+)\s+(.*)\s+\(([^)]+)\)$/);
       if (match) {
@@ -66,7 +65,6 @@ function getKeyFingerprint(keyPath: string): { fingerprint?: string; type?: stri
       }
     }
   } catch {
-    // ssh-keygen not available or failed
   }
   return {};
 }
@@ -93,7 +91,6 @@ export function checkKeyPermissions(privateKeyPath: string): {
     }
   }
 
-  // On Windows, inspect ACL via icacls
   try {
     const res = spawnSync("icacls", [privateKeyPath], {
       encoding: "utf8",
@@ -110,7 +107,6 @@ export function checkKeyPermissions(privateKeyPath: string): {
       };
     }
   } catch {
-    // Fallback
   }
   return { secure: true, detail: "WIN_ACL" };
 }
@@ -133,11 +129,9 @@ export function discoverSshKeys(): SshKeyInfo[] {
         }
       }
     } catch {
-      // Ignore directory read error
     }
   }
 
-  // Also include any custom identityFile configured in MSSH hosts
   for (const host of loadAllHosts()) {
     if (host.identityFile) {
       const resolved = host.identityFile.startsWith("~/")
@@ -166,7 +160,6 @@ export function discoverSshKeys(): SshKeyInfo[] {
         type = parsed.type;
         comment = parsed.comment;
       } catch {
-        // Ignore
       }
     }
 
@@ -196,10 +189,6 @@ export function discoverSshKeys(): SshKeyInfo[] {
   return results.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/**
- * Repairs file permissions on an SSH private key (and its ~/.ssh directory)
- * on both Windows (using icacls) and Linux/POSIX (using chmod 700/600/644).
- */
 export function fixKeyPermissions(privateKeyPath: string): {
   success: boolean;
   message: string;
@@ -236,7 +225,6 @@ export function fixKeyPermissions(privateKeyPath: string): {
     }
   }
 
-  // Windows 10 / 11 / Server ACL lockdown via icacls.exe
   const currentUser =
     process.env.USERNAME || os.userInfo().username || "";
   if (!currentUser) {
@@ -390,11 +378,6 @@ export function copyPublicKeyToClipboard(publicKeyText: string): boolean {
   return false;
 }
 
-/**
- * Cross-platform ssh-copy-id implementation that works on Windows 10/11/Server and Linux.
- * Connects interactively via native ssh so the user can enter the remote password once,
- * installs the public key into ~/.ssh/authorized_keys, and locks down permissions.
- */
 export function deployPublicKeyToHost(
   host: HostProfile,
   publicKeyPathOrName?: string
@@ -432,7 +415,6 @@ export function deployPublicKeyToHost(
     "base64"
   );
 
-  // Safe remote POSIX script using base64 decoding to avoid quote escaping pitfalls
   const remoteScript = [
     "umask 077",
     "mkdir -p ~/.ssh",

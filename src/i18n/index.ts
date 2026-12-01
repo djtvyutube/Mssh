@@ -13,7 +13,6 @@ export interface TranslationDictionary {
   ready: string;
   missing: string;
 
-  // TUI Tabs & Headers
   tabHosts: string;
   tabKeys: string;
   tabSync: string;
@@ -26,7 +25,6 @@ export interface TranslationDictionary {
   resolvedSshCommand: string;
   statusReady: string;
 
-  // Host fields
   fieldAlias: string;
   fieldHostname: string;
   fieldUser: string;
@@ -46,13 +44,11 @@ export interface TranslationDictionary {
   fieldConnectionCount: string;
   neverConnected: string;
 
-  // Hotkey hints
   hintHostsBar: string;
   hintKeysBar: string;
   hintSyncBar: string;
   hintSettingsBar: string;
 
-  // Actions & Prompts
   connectingTo: string;
   launchingWindowTo: string;
   handoffComplete: string;
@@ -66,7 +62,6 @@ export interface TranslationDictionary {
   confirmDeletePrompt: string;
   cancelled: string;
 
-  // First Run, History Import, LAN Scan & Self-Update
   firstRunHeader: string;
   firstRunPrompt: string;
   scanningPreviousConnections: string;
@@ -77,17 +72,14 @@ export interface TranslationDictionary {
   checkingForUpdates: string;
   updatingFromGithub: string;
 
-  // Key Manager
   keyGenerated: string;
   keyPermissionsFixed: string;
   keyDeployed: string;
   noKeysFound: string;
 
-  // Sync
   syncCompleted: string;
   importCompleted: string;
 
-  // MCP
   mcpStarted: string;
   mcpExecDisabledErr: string;
   mcpBlockedCmdErr: string;
@@ -113,8 +105,8 @@ const TR: TranslationDictionary = {
   tabHelp: "?:YARDIM",
   searchPlaceholder: "Ara (Ad, IP, Kullanici, Etiket)...",
   filterGroup: "GRUP",
-  noHostsFound: "Kayitli sunucu yok. [A] ile ekleyin, [N] ile agi tarayin veya [I] ile gecmisi cekin.",
-  hostInspector: "SECILI SUNUCU BILGILERI",
+  noHostsFound: "Sunucu yok. [A] ekle, [N] ag tara, [I] gecmisi al.",
+  hostInspector: "SUNUCU BILGISI",
   resolvedSshCommand: "SSH KOMUTU",
   statusReady: "Enter: Baglan | W: Yeni Pencere | A: Ekle | E: Duzenle | D: Sil | N: Ag Tarama | T: Test | Q: Cikis",
 
@@ -144,38 +136,38 @@ const TR: TranslationDictionary = {
 
   connectingTo: "SSH baglantisi baslatiliyor",
   launchingWindowTo: "Yeni pencerede SSH baglantisi aciliyor",
-  handoffComplete: "MSSH kapatildi, baglanti dogrudan SSH istemcisine aktarildi.",
+  handoffComplete: "MSSH kapandi, baglanti SSH istemcisine devredildi.",
   preflightKeyCheck: "SSH anahtari kontrol ediliyor",
-  preflightTcpProbe: "Sunucu baglantisi hazirlaniyor",
+  preflightTcpProbe: "Sunucu kontrol ediliyor",
   preflightHandoff: "SSH oturumu aciliyor",
   hostAdded: "Sunucu eklendi",
   hostUpdated: "Sunucu guncellendi",
   hostRemoved: "Sunucu silindi",
   hostNotFound: "Sunucu bulunamadi",
-  confirmDeletePrompt: "Bu sunucuyu silmek istiyor musunuz? (e/H): ",
+  confirmDeletePrompt: "Sunucu silinsin mi? (e/H): ",
   cancelled: "Iptal edildi.",
 
-  firstRunHeader: "MSSH ILK KURULUM",
-  firstRunPrompt: "Onceki SSH baglantilarinizi (gecmis, config, known_hosts) tarayip eklemek ister misiniz? (E/h): ",
+  firstRunHeader: "MSSH ILK ACILIS",
+  firstRunPrompt: "Onceki SSH baglantilari (gecmis, config, known_hosts) eklensin mi? (E/h): ",
   scanningPreviousConnections: "Onceki SSH baglantilari taraniyor...",
-  importedPreviousConnections: "Onceki SSH baglantilari tarandi ve listeye eklendi",
-  noPreviousConnectionsFound: "Bilgisayarda kayitli onceki SSH baglantisi bulunamadi.",
-  scanningLanNetwork: "Yerel agdaki (LAN) acik SSH sunuculari taraniyor...",
-  lanScanCompleted: "Yerel ag SSH taramasi tamamlandi",
-  checkingForUpdates: "GitHub deposundan en guncel surum kontrol ediliyor...",
-  updatingFromGithub: "GitHub deposundan en son surum indiriliyor ve kuruluyor...",
+  importedPreviousConnections: "Onceki SSH baglantilari eklendi",
+  noPreviousConnectionsFound: "Onceki SSH baglantisi bulunamadi.",
+  scanningLanNetwork: "LAN taraniyor...",
+  lanScanCompleted: "LAN taramasi bitti",
+  checkingForUpdates: "Guncelleme kontrol ediliyor...",
+  updatingFromGithub: "Guncelleme indiriliyor...",
 
   keyGenerated: "Yeni SSH anahtari olusturuldu",
   keyPermissionsFixed: "SSH anahtar izinleri duzeltildi",
   keyDeployed: "Public key sunucuya yuklendi",
-  noKeysFound: "~/.ssh klasorunde SSH anahtari bulunamadi. [G] ile yeni anahtar olusturabilirsiniz.",
+  noKeysFound: "~/.ssh icinde anahtar yok. [G] ile olusturun.",
 
   syncCompleted: "Sunucu listesi ~/.ssh/config dosyasina kaydedildi",
-  importCompleted: "Bilgisayardaki onceki SSH baglantilari listeye eklendi",
+  importCompleted: "Onceki SSH baglantilari eklendi",
 
   mcpStarted: "MSSH MCP sunucusu baslatildi",
-  mcpExecDisabledErr: "Bu sunucu icin MCP uzerinden komut calistirma izni kapali.",
-  mcpBlockedCmdErr: "Guvenlik nedeniyle bu komut engellendi."
+  mcpExecDisabledErr: "Bu sunucuda MCP komut izni kapali.",
+  mcpBlockedCmdErr: "Komut engellendi."
 };
 
 const EN: TranslationDictionary = {
@@ -198,8 +190,8 @@ const EN: TranslationDictionary = {
   tabHelp: "?:HELP",
   searchPlaceholder: "Search (Name, IP, User, Tag)...",
   filterGroup: "GROUP",
-  noHostsFound: "No saved hosts. Press [A] to add, [N] to scan network, or [I] to import history.",
-  hostInspector: "SELECTED HOST DETAILS",
+  noHostsFound: "No hosts. [A] add, [N] scan LAN, [I] import history.",
+  hostInspector: "HOST DETAILS",
   resolvedSshCommand: "SSH COMMAND",
   statusReady: "Enter: Connect | W: New Window | A: Add | E: Edit | D: Delete | N: LAN Scan | T: Test | Q: Quit",
 
@@ -229,43 +221,40 @@ const EN: TranslationDictionary = {
 
   connectingTo: "Starting SSH connection to",
   launchingWindowTo: "Opening SSH connection in a new window to",
-  handoffComplete: "MSSH closed; terminal handed over directly to native SSH.",
+  handoffComplete: "MSSH exited; connection handed to ssh.",
   preflightKeyCheck: "Checking SSH key",
-  preflightTcpProbe: "Preparing host connection",
+  preflightTcpProbe: "Checking host",
   preflightHandoff: "Opening SSH session",
   hostAdded: "Host saved",
   hostUpdated: "Host updated",
   hostRemoved: "Host deleted",
   hostNotFound: "Host not found",
-  confirmDeletePrompt: "Are you sure you want to delete this host? (y/N): ",
+  confirmDeletePrompt: "Delete this host? (y/N): ",
   cancelled: "Cancelled.",
 
-  firstRunHeader: "MSSH FIRST-TIME SETUP",
-  firstRunPrompt: "Do you want to scan and import your previous SSH connections (history, config, known_hosts)? (Y/n): ",
+  firstRunHeader: "MSSH FIRST RUN",
+  firstRunPrompt: "Import previous SSH connections (history, config, known_hosts)? (Y/n): ",
   scanningPreviousConnections: "Scanning previous SSH connections...",
-  importedPreviousConnections: "Scanned and imported previous SSH connections",
-  noPreviousConnectionsFound: "No previous SSH connections found on this computer.",
-  scanningLanNetwork: "Scanning local network (LAN) for active SSH servers...",
-  lanScanCompleted: "Local network SSH scan completed",
-  checkingForUpdates: "Checking GitHub repository for the latest version...",
-  updatingFromGithub: "Downloading and installing the latest version from GitHub...",
+  importedPreviousConnections: "Imported previous SSH connections",
+  noPreviousConnectionsFound: "No previous SSH connections found.",
+  scanningLanNetwork: "Scanning LAN...",
+  lanScanCompleted: "LAN scan finished",
+  checkingForUpdates: "Checking for updates...",
+  updatingFromGithub: "Downloading update...",
 
   keyGenerated: "New SSH key generated",
-  keyPermissionsFixed: "SSH key file permissions repaired",
+  keyPermissionsFixed: "SSH key permissions fixed",
   keyDeployed: "Public key deployed to host",
-  noKeysFound: "No SSH keys found in ~/.ssh. Press [G] to generate a new key.",
+  noKeysFound: "No keys in ~/.ssh. Press [G] to generate one.",
 
   syncCompleted: "Host list saved to ~/.ssh/config",
-  importCompleted: "Imported previous SSH connections into host list",
+  importCompleted: "Imported previous SSH connections",
 
   mcpStarted: "MSSH MCP server started",
-  mcpExecDisabledErr: "Remote command execution via MCP is disabled for this host.",
-  mcpBlockedCmdErr: "Command blocked by security policy."
+  mcpExecDisabledErr: "MCP command execution is disabled for this host.",
+  mcpBlockedCmdErr: "Command blocked."
 };
 
-/**
- * Automatically detects the operating system's language (Turkish or English).
- */
 export function detectDefaultLanguage(): LanguageCode {
   const explicit = (process.env.MSSH_LANG || "").trim().toLowerCase();
   if (explicit === "tr" || explicit.startsWith("tr_") || explicit.startsWith("tr-")) {
@@ -296,7 +285,6 @@ export function detectDefaultLanguage(): LanguageCode {
       return "tr";
     }
   } catch {
-    // Fallback
   }
 
   return "en";

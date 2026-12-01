@@ -19,9 +19,6 @@ function makeSafeAlias(hostname: string, user?: string, port?: number): string {
   return cleanHost;
 }
 
-/**
- * Parses a shell command line for `ssh ...` invocations and extracts connection details.
- */
 export function parseSshCommandFromHistoryLine(
   rawLine: string,
   defaultUser: string
@@ -29,14 +26,12 @@ export function parseSshCommandFromHistoryLine(
   let line = rawLine.trim();
   if (!line) return null;
 
-  // Strip zsh history prefix ": 1700000000:0;" or fish "- cmd: "
   if (line.startsWith(": ") && line.includes(";")) {
     line = line.slice(line.indexOf(";") + 1).trim();
   } else if (line.startsWith("- cmd:")) {
     line = line.slice(6).trim();
   }
 
-  // Must start with ssh or sudo ssh
   if (!/^(?:sudo\s+)?ssh(?:\.exe)?\s+/i.test(line)) {
     return null;
   }
@@ -117,7 +112,6 @@ export function parseSshCommandFromHistoryLine(
 
   if (!targetHost) return null;
 
-  // Ignore git@github.com / git@gitlab.com test commands
   if (
     targetHost.toLowerCase().includes("github.com") ||
     targetHost.toLowerCase().includes("gitlab.com") ||
@@ -135,7 +129,6 @@ export function parseSshCommandFromHistoryLine(
     }
   }
 
-  // Handle user@host:port shorthand if present
   if (hostname.includes(":") && !hostname.startsWith("[")) {
     const [h, pStr] = hostname.split(":");
     const p = Number(pStr);
@@ -197,7 +190,6 @@ function scanShellHistoryFiles(defaultUser: string): DiscoveredSshConnection[] {
         }
       }
     } catch {
-      // Ignore unreadable history file
     }
   }
   return found;
@@ -251,7 +243,6 @@ function scanKnownHostsFile(defaultUser: string): DiscoveredSshConnection[] {
       });
     }
   } catch {
-    // Ignore error
   }
   return found;
 }
@@ -305,15 +296,10 @@ function scanWindowsPuttySessions(defaultUser: string): DiscoveredSshConnection[
       }
     }
   } catch {
-    // Ignore if reg query fails or PuTTY is not installed
   }
   return found;
 }
 
-/**
- * Scans all available local sources (~/.ssh/config, shell histories, ~/.ssh/known_hosts, PuTTY)
- * and returns a deduplicated list of previous SSH connections.
- */
 export function discoverAllPreviousSshConnections(): DiscoveredSshConnection[] {
   const cfg = getConfig();
   const defaultUser = cfg.defaultUser || "root";
@@ -328,7 +314,6 @@ export function discoverAllPreviousSshConnections(): DiscoveredSshConnection[] {
     results.push(c);
   };
 
-  // 1. ~/.ssh/config (highest fidelity)
   for (const h of parseSshConfigFile()) {
     addCandidate({
       alias: h.alias,
@@ -341,17 +326,14 @@ export function discoverAllPreviousSshConnections(): DiscoveredSshConnection[] {
     });
   }
 
-  // 2. Windows PuTTY sessions
   for (const p of scanWindowsPuttySessions(defaultUser)) {
     addCandidate(p);
   }
 
-  // 3. Shell history (PowerShell, Bash, Zsh, Fish)
   for (const s of scanShellHistoryFiles(defaultUser)) {
     addCandidate(s);
   }
 
-  // 4. ~/.ssh/known_hosts
   for (const k of scanKnownHostsFile(defaultUser)) {
     addCandidate(k);
   }
@@ -359,9 +341,6 @@ export function discoverAllPreviousSshConnections(): DiscoveredSshConnection[] {
   return results;
 }
 
-/**
- * Imports discovered previous SSH connections into MSSH without overwriting existing aliases.
- */
 export function importDiscoveredConnections(
   connections?: DiscoveredSshConnection[]
 ): { imported: number; totalDiscovered: number; items: DiscoveredSshConnection[] } {
@@ -401,7 +380,6 @@ export function importDiscoveredConnections(
       imported++;
       importedItems.push({ ...item, alias });
     } catch {
-      // Skip invalid host entry
     }
   }
 

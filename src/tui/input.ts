@@ -1,8 +1,3 @@
-/**
- * MSSH Unified Mouse (SGR / X10) & Keyboard Input Engine
- * Provides clickable hitboxes, scroll wheel events, arrow keys, and number shortcuts
- * across Windows 10/11/Server (ConPTY / Windows Terminal / CMD / PowerShell) and Linux TTYs.
- */
 
 export interface ClickHitbox {
   id: string;
@@ -101,8 +96,24 @@ export function disableMouseAndLeaveAltScreen(): void {
   );
 }
 
+const INCOMPLETE_TAIL = /\x1b\[(?:<[\d;]*|M[\s\S]{0,2}|[\d;?]*)$/;
+
+export class TerminalInputBuffer {
+  private pending = "";
+
+  public push(chunk: Buffer): ParsedInputEvent[] {
+    let str = this.pending + chunk.toString("utf8");
+    this.pending = "";
+    const m = INCOMPLETE_TAIL.exec(str);
+    if (m && m[0].length < 24) {
+      this.pending = m[0];
+      str = str.slice(0, m.index);
+    }
+    return str ? parseTerminalInputChunk(Buffer.from(str, "utf8")) : [];
+  }
+}
+
 export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
-  // Strip bracketed paste wrapper sequences if present
   const str = chunk
     .toString("utf8")
     .replace(/\x1b\[200~/g, "")
@@ -130,8 +141,10 @@ export function parseTerminalInputChunk(chunk: Buffer): ParsedInputEvent[] {
       events.push({ type: "mouse-wheel", direction: "down" });
     } else if (!isRelease) {
       if ((btnCode & 32) === 0) {
-        const button = (btnCode & 3) === 2 ? "right" : "left";
-        events.push({ type: "mouse-click", row, col, button });
+        const low = btnCode & 3;
+        if (low !== 1) {
+          events.push({ type: "mouse-click", row, col, button: low === 2 ? "right" : "left" });
+        }
       }
     }
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# MSSH Zero-Residency POSIX Wrapper (Linux / macOS / WSL / Git Bash)
+# MSSH POSIX wrapper (Linux / macOS / WSL / Git Bash)
 set -e
 
 SOURCE="$0"

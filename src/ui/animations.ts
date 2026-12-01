@@ -7,10 +7,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Plays a crisp, skippable scanline telemetry reveal animation for the MSSH ASCII emblem.
- * Pressing any key skips the remaining animation frames immediately.
- */
 export async function playStartupAnimation(
   telemetry: BannerTelemetry,
   mode: AnimationMode
@@ -35,7 +31,6 @@ export async function playStartupAnimation(
       process.stdin.resume();
       process.stdin.once("data", onKeypress);
     } catch {
-      // Ignore if stdin cannot enter raw mode
     }
   }
 
@@ -47,7 +42,6 @@ export async function playStartupAnimation(
         continue;
       }
       const plain = stripAnsi(lines[i]);
-      // Brief high-tech telemetry sweep preview before locking line
       const preview = theme.accent(plain.slice(0, Math.min(plain.length, 42))) + theme.dim(plain.slice(42));
       process.stdout.write("\r" + preview);
       await sleep(frameDelayMs);
@@ -62,16 +56,11 @@ export async function playStartupAnimation(
         process.stdin.setRawMode(Boolean(wasRaw));
         process.stdin.pause();
       } catch {
-        // Ignore
       }
     }
   }
 }
 
-/**
- * Renders a deterministic 3-stage connection pre-flight progress sequence before
- * MSSH terminates and hands control over to native OpenSSH.
- */
 export async function playConnectionPreflightAnimation(
   alias: string,
   targetSpec: string,

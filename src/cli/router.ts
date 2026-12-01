@@ -136,38 +136,38 @@ export function printHelp(): void {
   const isTr = cfg.lang === "tr";
 
   const lines = [
-    theme.accentBold(isTr ? "KULLANIM (USAGE):" : "USAGE:"),
+    theme.accentBold(isTr ? "KULLANIM:" : "USAGE:"),
     `  ${theme.white("mssh")}                                   ${theme.muted(
-      isTr ? "# SSH baglanti menusunu acar" : "# Open interactive SSH connection menu"
+      isTr ? "# Menuyu acar" : "# Open the menu"
     )}`,
     `  ${theme.white("mssh <alias> [-w|--window]")}             ${theme.muted(
       isTr
-        ? "# Sunucuya baglanir ve MSSH'i tamamen kapatir"
-        : "# Connect to <alias> via native ssh and close MSSH"
+        ? "# Baglanir ve cikar"
+        : "# Connect and exit"
     )}`,
     `  ${theme.white("mssh connect <alias> [-w] [-- <args>]")}  ${theme.muted(
-      isTr ? "# Ek OpenSSH parametreleriyle baglanir" : "# Connect with extra OpenSSH flags"
+      isTr ? "# Ek ssh parametreleriyle baglanir" : "# Connect with extra ssh flags"
     )}`,
     "",
-    theme.accentBold(isTr ? "OTOMATIK TARAMA VE GUNCELLEME:" : "DISCOVERY, LAN SCAN & SELF-UPDATE:"),
+    theme.accentBold(isTr ? "TARAMA VE GUNCELLEME:" : "DISCOVERY AND UPDATE:"),
     `  ${theme.white("mssh discover")}                          ${theme.muted(
       isTr
-        ? "# Onceki SSH baglantilarini (gecmis, config, known_hosts, PuTTY) tarar ve ekler"
-        : "# Scan and import previous SSH connections (history, config, known_hosts, PuTTY)"
+        ? "# Onceki baglantilari ekler (gecmis, config, known_hosts, PuTTY)"
+        : "# Import previous connections (history, config, known_hosts, PuTTY)"
     )}`,
     `  ${theme.white("mssh scan [--subnet 192.168.1.0/24] [--port 22] [--add]")}`,
     `                                         ${theme.muted(
       isTr
-        ? "# Yerel agdaki (LAN) acik SSH sunucularini otomatik bulur ve ekler"
-        : "# Scan local network (LAN) for active SSH servers"
+        ? "# LAN'daki SSH sunucularini bulur"
+        : "# Scan the LAN for SSH servers"
     )}`,
     `  ${theme.white("mssh update")}                            ${theme.muted(
       isTr
-        ? "# GitHub deposundan en guncel surumu indirir ve kendini gunceller"
-        : "# Check GitHub repository and update MSSH to the latest version"
+        ? "# Gunceller"
+        : "# Update MSSH"
     )}`,
     "",
-    theme.accentBold(isTr ? "SUNUCU YONETIMI (HOSTS):" : "HOST MANAGEMENT:"),
+    theme.accentBold(isTr ? "SUNUCULAR:" : "HOST MANAGEMENT:"),
     `  ${theme.white("mssh ls [--group <G>] [--tag <T>] [--json]")}`,
     `  ${theme.white("mssh add [<alias>] --host <ip> [--user <U>] [--port <P>] [--key <K>] [--jump <J>]")}`,
     `           ${theme.white("[-L <local:host:port>] [-R <remote:host:port>] [-D <port>] [--group <G>]")}`,
@@ -175,24 +175,24 @@ export function printHelp(): void {
     `  ${theme.white("mssh rm <alias>")}`,
     `  ${theme.white("mssh test <alias>")}`,
     "",
-    theme.accentBold(isTr ? "SSH ANAHTARLARI (SSH KEYS):" : "SSH KEYS & PERMISSIONS:"),
+    theme.accentBold(isTr ? "SSH ANAHTARLARI:" : "SSH KEYS:"),
     `  ${theme.white("mssh key ls [--json]")}                   ${theme.muted(
-      isTr ? "# ~/.ssh anahtarlarini ve izinlerini listeler" : "# List SSH keys and permission status"
+      isTr ? "# Anahtarlari ve izinleri listeler" : "# List keys and permissions"
     )}`,
     `  ${theme.white("mssh key gen [--name <N>] [--type ed25519|rsa]")}`,
     `  ${theme.white("mssh key fix [<key-path>]")}              ${theme.muted(
-      isTr ? "# Windows (icacls) ve Linux (chmod 600) anahtar izinlerini onarir" : "# Repair key permissions on Windows (icacls) & Linux (chmod 600)"
+      isTr ? "# Anahtar izinlerini onarir (icacls / chmod 600)" : "# Fix key permissions (icacls / chmod 600)"
     )}`,
     `  ${theme.white("mssh key deploy <alias> [--key <name>]")} ${theme.muted(
-      isTr ? "# Public key'i hedef sunucuya yukler (ssh-copy-id)" : "# Deploy public key to remote server (ssh-copy-id)"
+      isTr ? "# Public key'i sunucuya yukler" : "# Deploy public key to host"
     )}`,
     `  ${theme.white("mssh key copy <name>")}                   ${theme.muted(
-      isTr ? "# Public key'i panoya kopyalar" : "# Copy public key (.pub) to clipboard"
+      isTr ? "# Public key'i kopyalar" : "# Copy public key"
     )}`,
     "",
-    theme.accentBold(isTr ? "YEDEKLEME, AYARLAR VE MCP (AI):" : "BACKUP, SETTINGS & MCP (AI):"),
+    theme.accentBold(isTr ? "YEDEK, AYAR, MCP:" : "BACKUP, CONFIG, MCP:"),
     `  ${theme.white("mssh sync [--import]")}                   ${theme.muted(
-      isTr ? "# ~/.ssh/config ile esitler" : "# Synchronize with ~/.ssh/config"
+      isTr ? "# ~/.ssh/config ile esitler" : "# Sync with ~/.ssh/config"
     )}`,
     `  ${theme.white("mssh export <file> [--passphrase <P>]")}`,
     `  ${theme.white("mssh import <file> [--passphrase <P>]")}`,
@@ -206,7 +206,6 @@ export function printHelp(): void {
 }
 
 export async function runCli(argv: string[]): Promise<void> {
-  // No arguments -> Interactive TUI Menu
   if (argv.length === 0) {
     await startInteractiveDashboard();
     return;
@@ -224,7 +223,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // MCP stdio server
   if (first === "mcp") {
     startMcpServer();
     return;
@@ -244,7 +242,6 @@ export async function runCli(argv: string[]): Promise<void> {
 
   const { positional, flags, extraAfterDoubleDash } = parseFlagArgs(argv.slice(1));
 
-  // SELF-UPDATE FROM GITHUB REPO
   if (first === "update" || first === "upgrade" || first === "self-update") {
     const cfg = getConfig();
     const isTr = cfg.lang === "tr";
@@ -274,7 +271,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // DISCOVER PREVIOUS SSH CONNECTIONS
   if (first === "discover" || first === "import-history") {
     const res = importDiscoveredConnections();
     if (flags.json) {
@@ -292,7 +288,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // LAN NETWORK SSH SCANNER
   if (first === "scan") {
     const subnetArg =
       typeof flags.subnet === "string"
@@ -369,13 +364,12 @@ export async function runCli(argv: string[]): Promise<void> {
       process.stdout.write(`${theme.okTag()} Added ${addedCount} discovered LAN SSH host(s) to MSSH.\n`);
     } else {
       process.stdout.write(
-        `${theme.infoTag()} Pass '--add' ('mssh scan --add') to automatically add discovered hosts to your list.\n`
+        `${theme.infoTag()} Use 'mssh scan --add' to add the found hosts.\n`
       );
     }
     return;
   }
 
-  // LIST / LS
   if (first === "ls" || first === "list") {
     const hosts = listHosts({
       group: typeof flags.group === "string" ? flags.group : typeof flags.g === "string" ? flags.g : undefined,
@@ -421,7 +415,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // ADD
   if (first === "add") {
     const aliasArg = positional[0] || (typeof flags.alias === "string" ? flags.alias : undefined);
     const hostArg =
@@ -501,7 +494,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // EDIT
   if (first === "edit") {
     const alias = positional[0];
     if (!alias) {
@@ -557,7 +549,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // REMOVE / RM
   if (first === "rm" || first === "remove" || first === "delete") {
     const alias = positional[0];
     if (!alias) {
@@ -573,7 +564,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // PIN / FAVORITE
   if (first === "pin" || first === "fav") {
     const alias = positional[0];
     if (!alias) {
@@ -594,7 +584,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // SFTP FILE TRANSFER
   if (first === "sftp") {
     const alias = positional[0];
     if (!alias) {
@@ -610,7 +599,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // EXEC (SINGLE OR MULTI-HOST COMMAND EXECUTION)
   if (first === "exec" || first === "run") {
     const targetSpec = positional[0];
     const cmdText = positional.slice(1).join(" ");
@@ -654,7 +642,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // TEST
   if (first === "test") {
     const alias = positional[0];
     if (!alias) {
@@ -711,7 +698,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // KEY MANAGEMENT
   if (first === "key" || first === "keys") {
     const sub = positional[0] || "ls";
 
@@ -813,7 +799,6 @@ export async function runCli(argv: string[]): Promise<void> {
     }
   }
 
-  // SYNC
   if (first === "sync") {
     if (flags.import) {
       const res = importDiscoveredConnections();
@@ -830,7 +815,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // EXPORT & IMPORT
   if (first === "export") {
     const filePath = positional[0] || "mssh-backup.json";
     const passphrase = typeof flags.passphrase === "string" ? flags.passphrase : undefined;
@@ -853,7 +837,6 @@ export async function runCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // CONFIG
   if (first === "config") {
     const sub = positional[0] || "list";
     const cfg = getConfig();
@@ -912,7 +895,6 @@ export async function runCli(argv: string[]): Promise<void> {
     }
   }
 
-  // CONNECT (explicit 'mssh connect <alias>' or implicit 'mssh <alias>')
   const targetAlias = first === "connect" || first === "c" ? positional[0] : first;
   if (!targetAlias) {
     process.stderr.write(`${theme.errTag()} Usage: mssh connect <alias> [-w|--window]\n`);

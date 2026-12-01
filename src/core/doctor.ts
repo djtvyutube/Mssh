@@ -16,14 +16,12 @@ export interface DoctorCheckItem {
 export function runDoctorChecks(): DoctorCheckItem[] {
   const checks: DoctorCheckItem[] = [];
 
-  // 1. OS & Platform
   checks.push({
     name: "Operating System",
     status: "OK",
     detail: `${os.type()} ${os.release()} (${os.arch()}) - Node ${process.version}`
   });
 
-  // 2. Native OpenSSH Client
   const sshVer = detectOpenSshVersion();
   checks.push({
     name: "OpenSSH Client (ssh)",
@@ -31,7 +29,6 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     detail: sshVer ? `${sshVer} available in PATH` : "Missing 'ssh' binary in system PATH"
   });
 
-  // 3. ssh-keygen
   let keygenAvailable = false;
   try {
     const res = spawnSync("ssh-keygen", ["-?"], { encoding: "utf8", windowsHide: true });
@@ -45,17 +42,15 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     detail: keygenAvailable ? "Available in PATH" : "Missing 'ssh-keygen' binary in system PATH"
   });
 
-  // 4. Direct SSH Handoff Wrapper Status
   const handoffActive = Boolean(process.env.MSSH_HANDOFF_FILE);
   checks.push({
     name: "Direct SSH Handoff Wrapper",
     status: handoffActive ? "OK" : "WARN",
     detail: handoffActive
-      ? `Active (${process.env.MSSH_HANDOFF_FORMAT || "native"}) -> MSSH closes completely on connect`
+      ? `Active (${process.env.MSSH_HANDOFF_FORMAT || "native"}) -> MSSH exits on connect`
       : "Running via direct Node invocation (use 'mssh' command so MSSH closes on connect)"
   });
 
-  // 5. MSSH Storage
   const msshHome = getMsshHome();
   const hosts = loadAllHosts();
   checks.push({
@@ -64,7 +59,6 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     detail: `${msshHome} (${hosts.length} hosts, config: ${fs.existsSync(getConfigPath()) ? "OK" : "INIT"}, hosts: ${fs.existsSync(getHostsPath()) ? "OK" : "INIT"})`
   });
 
-  // 6. ~/.ssh Directory & Config
   const sshDir = getDefaultSshDir();
   const sshCfg = getSshConfigPath();
   checks.push({
@@ -73,7 +67,6 @@ export function runDoctorChecks(): DoctorCheckItem[] {
     detail: `${sshDir} (config file: ${fs.existsSync(sshCfg) ? "present" : "not created yet"})`
   });
 
-  // 7. Discovered SSH Keys & Permissions
   const keys = discoverSshKeys();
   const insecureKeys = keys.filter((k) => k.hasPrivateKey && !k.permissionsSecure);
   checks.push({
