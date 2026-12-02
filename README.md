@@ -1,13 +1,6 @@
 # MSSH - Cross-Platform SSH Connection Menu, Key Manager & MCP Server
 
-```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.4 - SSH CONNECTION MENU
-  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SYSTEM    : Windows 10 / 11 / Server, Linux & Docker
-  ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [READY]
-  ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  SAVED     : Hosts & SSH Keys
-  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MODE      : Current Terminal / New Window / Docker
-  ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝  +----------------------------------------------------------
-```
+![MSSH Main Menu](img/mainmenu.png)
 
 **Language / Dil:** **English (Current)** | **[Türkçe Dokümantasyon (README.tr.md)](README.tr.md)**
 
@@ -380,6 +373,9 @@ mssh
 ```
 
 - **First launch**: Offers to import existing connections. `Enter` or `Y` imports from `~/.ssh/config`, `~/.ssh/known_hosts`, shell history, and PuTTY.
+
+![MSSH First Launch SSH Import Menu](img/openmenu.png)
+
 - **Shortcuts**:
   - `Enter`: Connect in the current terminal and exit.
   - `W`: Connect in a new terminal window and exit.

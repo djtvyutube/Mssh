@@ -1,13 +1,6 @@
 # MSSH - SSH Bağlantı Menüsü, Anahtar Yöneticisi ve MCP Sunucusu
 
-```text
-  ███╗   ███╗ ███████╗ ███████╗ ██╗  ██╗  |  MSSH // v1.0.4 - SSH BAGLANTI MENUSU
-  ████╗ ████║ ██╔════╝ ██╔════╝ ██║  ██║  |  SISTEM    : Windows 10 / 11 / Server, Linux & Docker
-  ██╔████╔██║ ███████╗ ███████╗ ███████║  |  SSH       : OpenSSH [HAZIR]
-  ██║╚██╔╝██║ ╚════██║ ╚════██║ ██╔══██║  |  KAYITLAR  : Sunucular & SSH Anahtarlari
-  ██║ ╚═╝ ██║ ███████║ ███████║ ██║  ██║  |  MOD       : Mevcut Terminal / Yeni Pencere / Docker
-  ╚═╝     ╚═╝ ╚══════╝ ╚══════╝ ╚═╝  ╚═╝  +----------------------------------------------------------
-```
+![MSSH Ana Menü](img/mainmenu.png)
 
 **Dil / Language:** **[English Documentation (README.md)](README.md)** | **Türkçe (Mevcut)**
 
@@ -378,6 +371,9 @@ mssh
 ```
 
 - **İlk açılış**: Önceki bağlantıların içe aktarılmasını önerir. `Enter` veya `E` ile `~/.ssh/config`, `~/.ssh/known_hosts`, terminal geçmişi ve PuTTY içe aktarılır.
+
+![MSSH İlk Açılış SSH İçe Aktarma Menüsü](img/openmenu.png)
+
 - **Kısayollar**:
   - `Enter`: Mevcut terminalde bağlanır ve çıkar.
   - `W`: Yeni terminal penceresinde bağlanır ve çıkar.
