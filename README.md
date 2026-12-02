@@ -11,6 +11,11 @@
 
 **Language / Dil:** **English (Current)** | **[Türkçe Dokümantasyon (README.tr.md)](README.tr.md)**
 
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-djtvyutube%2Fmssh-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://hub.docker.com/r/djtvyutube/mssh)
+[![Docker Version](https://img.shields.io/badge/Image-v1.0.4%20%7C%20latest-1D63ED?style=for-the-badge)](https://hub.docker.com/r/djtvyutube/mssh/tags)
+[![GitHub Release](https://img.shields.io/badge/Release-v1.0.4-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/djtvyutube/Mssh/releases/tag/v1.0.4)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-444444?style=for-the-badge)](LICENSE)
+
 ---
 
 ## Overview
@@ -231,7 +236,40 @@ Then run `mssh` in any terminal.
 
 ## 3B. Running MSSH with Docker (No Host Node.js or Git Required)
 
-If you do not want to install Node.js, Git, or MSSH directly on your machine, you can run MSSH inside Docker. The Docker installer builds the `mssh:latest` image and places a small `mssh` launcher in your `PATH`, so typing `mssh` in any terminal opens MSSH inside the container.
+```text
++----------------------------------------------------------------------+
+|  OFFICIAL DOCKER HUB IMAGE                                           |
+|  Registry : https://hub.docker.com/r/djtvyutube/mssh                 |
+|  Pull     : docker pull djtvyutube/mssh:latest                       |
+|  Tags     : latest, 1.0.4                                            |
++----------------------------------------------------------------------+
+```
+
+If you do not want to install Node.js, Git, or MSSH directly on your machine, you can pull the prebuilt image from Docker Hub or build it locally. The Docker installer also places a small `mssh` launcher in your `PATH`, so typing `mssh` in any terminal opens MSSH inside the container.
+
+### Quick Run from Docker Hub (No Build Needed)
+
+#### Linux & macOS
+
+```bash
+docker pull djtvyutube/mssh:latest
+docker run --rm -it --network host \
+  -e TERM=xterm-256color \
+  -v "$HOME/.mssh:/root/.mssh" \
+  -v "$HOME/.ssh:/root/.ssh" \
+  djtvyutube/mssh:latest
+```
+
+#### Windows (PowerShell)
+
+```powershell
+docker pull djtvyutube/mssh:latest
+docker run --rm -it --add-host=host.docker.internal:host-gateway `
+  -e TERM=xterm-256color `
+  -v "${env:USERPROFILE}\.mssh:/root/.mssh" `
+  -v "${env:USERPROFILE}\.ssh:/root/.ssh" `
+  djtvyutube/mssh:latest
+```
 
 ### Option A: One-Command Docker Install (No Git or Node.js Needed)
 
